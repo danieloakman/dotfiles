@@ -13,6 +13,16 @@ let
   system = stdenv.hostPlatform.system;
   fetchBunDeps = bun2nix.packages.${system}.default.fetchBunDeps;
   hook = bun2nix.packages.${system}.default.hook;
+  # Drop prebuilt esbuild binaries for platforms other than linux-x64 (the flake
+  # is x86_64-linux only): optional deps bun never installs here, but each
+  # costs a fetch + derivation.
+  linuxOnlyBunNix = lib.setFunctionArgs
+    (args:
+      lib.filterAttrs
+        (name: _: !(lib.hasPrefix "@esbuild/" name) || lib.hasPrefix "@esbuild/linux-x64@" name)
+        (import ./_bun.nix args))
+    (lib.functionArgs (import ./_bun.nix));
+  bunDeps = fetchBunDeps { bunNix = linuxOnlyBunNix; };
   otherPackages = [
     poppler-utils # Provides `pdftotext`
     fzf
@@ -21,11 +31,25 @@ in
 stdenv.mkDerivation {
   pname = "bun-scripts";
   version = "0.1.0";
-  src = ./.;
+  # Only files the build reads, so docs/skills/tests edits do not rebuild.
+  src = lib.fileset.toSource {
+    root = ./.;
+    fileset = lib.fileset.unions [
+      ./package.json
+      ./bun.lock
+      ./tsconfig.json
+      ./drizzle.config.ts
+      ./src
+    ];
+  };
 
   nativeBuildInputs = [ hook bun makeWrapper ] ++ otherPackages;
 
-  bunDeps = fetchBunDeps { bunNix = ./_bun.nix; };
+  inherit bunDeps;
+
+  # Skips fixup (~35s over node_modules), incl. patchShebangs and rpath fixes
+  # on native addons (e.g. better-sqlite3 .node); they run fine unpatched.
+  dontFixup = true;
 
   buildPhase = ''
     bun run build
@@ -57,6 +81,9 @@ stdenv.mkDerivation {
         --argv0 "$name"
     done
   '';
+
+  # Build inputs kept alive in the system closure (see default.nix).
+  passthru.buildInputsToKeep = [ bunDeps hook bun ];
 
   meta = with lib; {
     description = "Personal bun scripts package";
