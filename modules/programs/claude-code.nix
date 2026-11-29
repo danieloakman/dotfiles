@@ -32,15 +32,28 @@ in
       my.programs.claude-code.managed-settings = {
         # Avoid telemetry 404s when using claude-local (ANTHROPIC_BASE_URL → local llama-server).
         env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
+        # Experimental Code Mode (needs claude-code >= 2.1.323).
+        env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE = "1";
         includeCoAuthoredBy = false;
       };
+
+      # Weekly nixpkgs snapshot lags (2.1.322); Code Mode needs >= 2.1.323. Manifest is
+      # nixpkgs master's (checksums are of the claude.zst download). Drop once nixpkgs catches up.
+      nixpkgs.overlays = [
+        (_final: prev: {
+          claude-code = prev.claude-code.override {
+            manifest = lib.importJSON ./claude-code-manifest.json;
+          };
+        })
+      ];
 
       home-manager.users.${env.user} = {
         programs.claude-code = {
           enable = true;
           # Always enable so rules/skills install; Homebrew supplies the binary on Darwin
-          # (npm registry is blocked there).
-          package = lib.mkIf (env.platform == "darwin") null;
+          # (npm registry is blocked there). Linux HM has its own pkgs (no useGlobalPkgs),
+          # so take the system-overlaid package explicitly.
+          package = if env.platform == "darwin" then null else pkgs.claude-code;
         };
 
         # Never manage user settings via HM (EROFS /effort). Policy is managed-settings only.
