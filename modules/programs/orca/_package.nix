@@ -40,6 +40,7 @@
 , libxfixes
 , libxrandr
 , libxcb
+, wayland
 , version ? "1.4.281"
 ,
 }:
@@ -91,6 +92,8 @@ let
     libxfixes
     libxrandr
     libxcb
+    # orca-wayland-clipboard dlopen()s libwayland-client (no DT_NEEDED, so autoPatchelf skips it).
+    wayland
   ];
 in
 stdenv.mkDerivation {
