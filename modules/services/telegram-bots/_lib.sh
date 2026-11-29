@@ -250,6 +250,53 @@ bf_confirm_perform() {
   bf_perform "$action_json"
 }
 
+# Propose → confirm → perform for several expenses at once (one prompt).
+# $1: JSON array of {amount,description,payer}. Prints per-expense results.
+bf_confirm_perform_many() {
+  local actions_json="$1"
+  local count i item prepared bound="[]" errors="" summary today choice out=""
+  count="$(printf '%s' "$actions_json" | jq 'length')"
+  [ "$count" -gt 0 ] || return 0
+  for ((i = 0; i < count; i++)); do
+    item="$(printf '%s' "$actions_json" | jq -c --argjson i "$i" '.[$i] + {kind:"expense"}')"
+    if prepared="$(bf_bind_expense_payer "$item")"; then
+      bound="$(jq -c --argjson p "$prepared" '. + [$p]' <<<"$bound")"
+    else
+      errors+="${prepared}"$'\n'
+    fi
+  done
+  if [ -n "$errors" ]; then
+    printf '%s' "$errors"
+    return 0
+  fi
+  today="$(bf_today)"
+  summary="$(jq -r --arg today "$today" '
+    "Log \(length) expenses?\nDate: \($today)\n"
+    + (map("• \(.amount) \(.description) (paid by \(.payer))") | join("\n"))
+  ' <<<"$bound")"
+  if ! choice="$(bf_ask "$summary")"; then
+    return 0
+  fi
+  [ "$choice" = "confirm" ] || return 0
+  count="$(jq 'length' <<<"$bound")"
+  for ((i = 0; i < count; i++)); do
+    item="$(jq -c --argjson i "$i" '.[$i]' <<<"$bound")"
+    out+="$(bf_perform "$item")"$'\n'
+  done
+  printf '%s' "$out"
+}
+
+# Dispatch an interpret result (ACTION:/ACTIONS:/CLARIFY:).
+bf_dispatch_interpreted() {
+  local interpreted="$1"
+  case "$interpreted" in
+    ACTIONS:*) bf_confirm_perform_many "${interpreted#ACTIONS:}" ;;
+    ACTION:*) bf_confirm_perform "${interpreted#ACTION:}" ;;
+    CLARIFY:*) printf '%s\n' "${interpreted#CLARIFY:}" ;;
+    *) bf_die "unexpected interpret result" ;;
+  esac
+}
+
 # --- local parsers (parity with fam-telegram-bot commands.rs) ---
 
 bf_is_payer_pronoun() {
@@ -423,7 +470,8 @@ bf_interpret() {
   sender="$(bf_sender_payer || true)"
 
   prompt="Turn this couple-chat admin message into one JSON object and nothing else. \
-Do not call tools. action is expense, task, calendar, or none. \
+Do not call tools. action is expense, expenses, task, calendar, or none. \
+When the message contains several expenses (one per line or item), action is expenses with an expenses array of {amount, description, payer} objects: log every one, do not ask which to keep. \
 expense needs amount (number as a string, 0 when the total is unknown) and description. \
 There is no card column. A card name such as Amex is not part of the description. \
 When the total is unknown, description starts with TODO. \
@@ -447,6 +495,9 @@ none needs reply, a short question asking for the missing detail. "
   fi
   if [ -n "$sender" ]; then
     prompt+="The sender is ${sender}. "
+  fi
+  if [ -n "${TELEGRAM_BOTS_REPLY_TO_TEXT:-}" ]; then
+    prompt+="This message is a reply to an earlier bot message: \"${TELEGRAM_BOTS_REPLY_TO_TEXT}\". Treat it as the answer or follow-up to that message, and use the earlier context to build the action. "
   fi
   prompt+="Message: ${text}"
 
@@ -479,6 +530,22 @@ print(raw[s : e + 1])
       fi
       echo "ACTION:$(jq -nc --arg a "$amount" --arg d "$description" --arg p "$payer" \
         '{kind:"expense",amount:$a,description:$d,payer:$p}')"
+      ;;
+    expenses)
+      local list
+      list="$(printf '%s' "$json" | jq -c '
+        [(.expenses // [])[]
+         | {amount: (if (.amount|type)=="number" then (.amount|tostring) else (.amount // "") end),
+            description: (.description // ""), payer: (.payer // "")}]')"
+      if [ "$(jq 'length' <<<"$list")" -eq 0 ] \
+        || [ "$(jq '[.[] | select(.amount == "" or .description == "")] | length' <<<"$list")" -gt 0 ]; then
+        bf_die "expenses missing amount or description"
+      fi
+      if [ -n "$forced_command" ] && [ "$forced_command" != "expense" ]; then
+        echo "CLARIFY:That /${forced_command} still needs the right details."
+        return 0
+      fi
+      echo "ACTIONS:${list}"
       ;;
     task)
       local title due
@@ -535,7 +602,7 @@ bf_handle_forced() {
   local kind="$1" # expense|task|calendar
   shift
   local args="$*"
-  local parsed err action_json interpreted
+  local parsed err interpreted
 
   args="$(printf '%s' "$args" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
   if [ -z "$args" ]; then
@@ -567,22 +634,12 @@ bf_handle_forced() {
   fi
 
   interpreted="$(bf_interpret "$kind" "/${kind} ${args}" "$err")"
-  case "$interpreted" in
-    ACTION:*)
-      action_json="${interpreted#ACTION:}"
-      bf_confirm_perform "$action_json"
-      ;;
-    CLARIFY:*)
-      printf '%s\n' "${interpreted#CLARIFY:}"
-      ;;
-    *)
-      bf_die "unexpected interpret result"
-      ;;
-  esac
+  bf_dispatch_interpreted "$interpreted"
 }
 
 bf_handle_default() {
-  local text="$*"
+  # Prefer the raw message: argv is whitespace-split so newlines are lost.
+  local text="${TELEGRAM_BOTS_TEXT:-$*}"
   text="$(printf '%s' "$text" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
   if [ -z "$text" ]; then
     printf '%s\n' "Send one of:
@@ -599,18 +656,7 @@ Free-form also works — the assistant reads it, then you confirm before it is s
     return 0
   fi
 
-  local interpreted action_json
+  local interpreted
   interpreted="$(bf_interpret "" "$text" "")"
-  case "$interpreted" in
-    ACTION:*)
-      action_json="${interpreted#ACTION:}"
-      bf_confirm_perform "$action_json"
-      ;;
-    CLARIFY:*)
-      printf '%s\n' "${interpreted#CLARIFY:}"
-      ;;
-    *)
-      bf_die "unexpected interpret result"
-      ;;
-  esac
+  bf_dispatch_interpreted "$interpreted"
 }

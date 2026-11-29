@@ -291,3 +291,7 @@ gen-rm *gens:
 [linux, positional-arguments]
 unused-bins *args:
     @{{ repo }}/scripts/unused-bins.sh "$@"
+
+# Shell tests for telegram-bots brown-fam helpers.
+test-telegram-bots:
+    bash modules/services/telegram-bots/tests/test_lib.sh
