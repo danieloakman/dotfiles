@@ -224,6 +224,51 @@ async function add(input: string[], paidBy: string, dateFlag?: string) {
 	console.log(`Added: ${payer} / ${date} / ${amount} — ${description}`);
 }
 
+function sameAmount(cell: Cell | undefined, amount: string): boolean {
+	const text = String(cell ?? '');
+	if (text === amount) return true;
+	const a = Number(text);
+	const b = Number(amount);
+	return text !== '' && amount !== '' && !Number.isNaN(a) && !Number.isNaN(b) && a === b;
+}
+
+/** Remove the most recent row matching payer / date / amount / description (undo of `add`). */
+async function remove(input: string[], paidBy: string, dateFlag?: string) {
+	const [amount, description] = input;
+	if (!amount || !description || input.length !== 2) {
+		exit(
+			'Usage: expenses-spreadsheet remove [--paid-by Dan|Trotty] [--date YYYY-MM-DD] <amount> <description>'
+		);
+	}
+	const payer = canonicalPayer(paidBy);
+	if (!payer) exit('Paid by must be Dan or Trotty');
+
+	const date = resolveDate(dateFlag);
+	const rows = await fetchRows();
+	let index = -1;
+	for (let i = rows.length - 1; i >= 0; i--) {
+		const row = rows[i]!;
+		if (
+			String(row[0] ?? '') === payer &&
+			String(row[1] ?? '') === date &&
+			sameAmount(row[2], amount) &&
+			String(row[3] ?? '') === description
+		) {
+			index = i;
+			break;
+		}
+	}
+	if (index < 0) {
+		console.log('Nothing to remove (row already gone)');
+		return;
+	}
+	await saveRows(
+		rows.filter((_, i) => i !== index).map((row) => row.map(String)),
+		rows.length
+	);
+	console.log(`Removed: ${payer} / ${date} / ${amount} — ${description}`);
+}
+
 async function list() {
 	process.stdout.write(toCsv(await fetchRows()));
 }
@@ -261,6 +306,7 @@ Usage
 
 Commands
   add <amount> <description>    Append a row (Date = today, or --date). Paid by Dan unless --paid-by is set
+  remove <amount> <description> Delete the latest row matching --paid-by / --date (undo of add)
   list                          Print the Expenses tab as CSV
   edit                          Edit Expenses in $EDITOR, then save back
 
@@ -274,6 +320,7 @@ Examples
   $ expenses-spreadsheet add --paid-by Trotty 0 "TODO Kmart, $24 Trotty"
   $ expenses-spreadsheet add --date 2026-10-28 --paid-by Trotty 19.08 "TSUTAKOTSU - Visa Purchase"
   $ expenses-spreadsheet add "=30*2" "Shein - trotty's stuff"
+  $ expenses-spreadsheet remove --paid-by Trotty --date 2026-10-28 19.08 "TSUTAKOTSU - Visa Purchase"
   $ expenses-spreadsheet list
   $ expenses-spreadsheet edit
 		`.trimStart(),
@@ -298,12 +345,13 @@ Examples
 
 	const [command, ...args] = cli.input;
 	if (!command || cli.flags.help) cli.showHelp(command ? 0 : 1);
-	if (command !== 'add' && command !== 'list' && command !== 'edit') {
+	if (command !== 'add' && command !== 'remove' && command !== 'list' && command !== 'edit') {
 		exit(`Unknown command: ${command}`);
 	}
 
 	try {
 		if (command === 'add') await add(args, cli.flags.paidBy, cli.flags.date);
+		else if (command === 'remove') await remove(args, cli.flags.paidBy, cli.flags.date);
 		else if (command === 'list') await list();
 		else if (command === 'edit') await edit();
 	} catch (err) {

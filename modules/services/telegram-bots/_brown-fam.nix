@@ -20,6 +20,7 @@ let
       pkgs.gawk
       pkgs.jq
       pkgs.python3
+      pkgs.util-linux
     ];
     text = ''
       set -euo pipefail
@@ -48,6 +49,10 @@ in
   cal = mkRunner {
     name = "brown-fam-cal";
     body = ''bf_handle_forced calendar "$@" '';
+  };
+  callback = mkRunner {
+    name = "brown-fam-callback";
+    body = ''bf_handle_callback'';
   };
   default = mkRunner {
     name = "brown-fam-default";

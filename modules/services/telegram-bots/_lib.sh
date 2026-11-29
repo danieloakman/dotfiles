@@ -32,27 +32,6 @@ bf_today() {
   TZ="${TELEGRAM_BOTS_TIMEZONE}" date +%Y-%m-%d
 }
 
-bf_ask() {
-  local prompt="$1"
-  local args=(
-    telegram-bots --instance "${TELEGRAM_BOTS_INSTANCE}" ask
-    --choice confirm=Confirm --choice cancel=Cancel
-  )
-  if [ -n "${TELEGRAM_BOTS_CHAT_ID}" ]; then
-    args+=(--chat-id "${TELEGRAM_BOTS_CHAT_ID}")
-  fi
-  args+=("$prompt")
-  "${args[@]}"
-}
-
-# Returns 0 on confirm, 1 on cancel / empty.
-bf_confirm() {
-  local prompt="$1"
-  local choice
-  choice="$(bf_ask "$prompt")" || return 1
-  [ "$choice" = "confirm" ]
-}
-
 bf_normalize_payer_label() {
   local label="$1"
   label="${label#"${label%%[![:space:]]*}"}"
@@ -187,19 +166,19 @@ bf_perform() {
   kind="$(printf '%s' "$action_json" | jq -r '.kind')"
   case "$kind" in
     expense)
-      local amount description payer out
+      local amount description payer out date
       amount="$(printf '%s' "$action_json" | jq -r '.amount')"
       description="$(printf '%s' "$action_json" | jq -r '.description')"
       payer="$(printf '%s' "$action_json" | jq -r '.payer')"
-      out="$("${EXPENSES_SPREADSHEET}" add --paid-by "$payer" "$amount" "$description")"
-      if [ -z "$out" ]; then
-        echo "Logged ${amount} for ${payer}."
-      else
-        printf '%s\n' "$out"
-      fi
+      date="$(bf_today)"
+      out="$("${EXPENSES_SPREADSHEET}" add --paid-by "$payer" --date "$date" "$amount" "$description")" || return 1
+      [ -n "$out" ] || out="Logged ${amount} ${payer}."
+      jq -nc --arg text "$out" --arg payer "$payer" --arg date "$date" \
+        --arg amount "$amount" --arg description "$description" \
+        '{text:$text,undo:{kind:"expense",payer:$payer,date:$date,amount:$amount,description:$description}}'
       ;;
     task)
-      local title due tasklist params body
+      local title due tasklist params body out id
       title="$(printf '%s' "$action_json" | jq -r '.title')"
       due="$(printf '%s' "$action_json" | jq -r '.due // empty')"
       tasklist="$(bf_ctx_get tasklist '@default')"
@@ -209,18 +188,22 @@ bf_perform() {
       else
         body="$(jq -nc --arg title "$title" '{title:$title}')"
       fi
-      "${GWS}" tasks tasks insert --params "$params" --json "$body" >/dev/null
-      echo "Added task: ${title}"
+      out="$("${GWS}" tasks tasks insert --params "$params" --json "$body")" || return 1
+      id="$(printf '%s' "$out" | jq -r '.id // empty' 2>/dev/null || true)"
+      jq -nc --arg text "Added task: ${title}" --arg tasklist "$tasklist" --arg id "$id" \
+        '{text:$text,undo:(if $id == "" then null else {kind:"task",tasklist:$tasklist,id:$id} end)}'
       ;;
     calendar)
-      local summary start end calendar_id
+      local summary start end calendar_id out id
       summary="$(printf '%s' "$action_json" | jq -r '.summary')"
       start="$(printf '%s' "$action_json" | jq -r '.start')"
       end="$(printf '%s' "$action_json" | jq -r '.end')"
       calendar_id="$(bf_ctx_get calendarId primary)"
-      "${GWS}" calendar +insert --calendar "$calendar_id" \
-        --summary "$summary" --start "$start" --end "$end" >/dev/null
-      echo "Added ${summary}."
+      out="$("${GWS}" calendar +insert --calendar "$calendar_id" \
+        --summary "$summary" --start "$start" --end "$end")" || return 1
+      id="$(printf '%s' "$out" | jq -r '.id // empty' 2>/dev/null || true)"
+      jq -nc --arg text "Added ${summary}." --arg cal "$calendar_id" --arg id "$id" \
+        '{text:$text,undo:(if $id == "" then null else {kind:"calendar",calendarId:$cal,id:$id} end)}'
       ;;
     *)
       bf_die "unknown action kind: $kind"
@@ -228,10 +211,211 @@ bf_perform() {
   esac
 }
 
-# Propose → confirm → perform. Prints result to stdout; cancel → empty stdout.
+# Reverts one action's `undo` record. Already-gone targets count as success.
+bf_undo_item() {
+  local undo_json="$1" kind out
+  kind="$(printf '%s' "$undo_json" | jq -r '.kind')"
+  case "$kind" in
+    expense)
+      "${EXPENSES_SPREADSHEET}" remove \
+        --paid-by "$(jq -r '.payer' <<<"$undo_json")" \
+        --date "$(jq -r '.date' <<<"$undo_json")" \
+        "$(jq -r '.amount' <<<"$undo_json")" "$(jq -r '.description' <<<"$undo_json")" >/dev/null
+      ;;
+    task)
+      out="$("${GWS}" tasks tasks delete --params "$(jq -c '{tasklist:.tasklist,task:.id}' <<<"$undo_json")" 2>&1)" \
+        || [[ "$out" == *notFound* || "$out" == *404* || "$out" == *410* ]]
+      ;;
+    calendar)
+      out="$("${GWS}" calendar events delete --params "$(jq -c '{calendarId:.calendarId,eventId:.id}' <<<"$undo_json")" 2>&1)" \
+        || [[ "$out" == *notFound* || "$out" == *404* || "$out" == *410* ]]
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+# --- request state: working -> (auto) -> ready -> done -> undone ---
+# One JSON record per request under BF_STATE_DIR; every transition runs under
+# a per-request flock so Auto-confirm racing the result is decided once.
+
+: "${BF_STATE_DIR:=${XDG_STATE_HOME:-${HOME:-/tmp}/.local/state}/brown-fam-bot}"
+
+bf_new_id() {
+  head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n'
+}
+
+bf_valid_id() {
+  [[ "$1" =~ ^[0-9a-f]{12}$ ]]
+}
+
+bf_rec_path() {
+  printf '%s/%s.json' "${BF_STATE_DIR}" "$1"
+}
+
+bf_rec_get() {
+  jq -r "$2" "$(bf_rec_path "$1")"
+}
+
+# bf_rec_update <id> <jq filter> [jq args...]
+bf_rec_update() {
+  local id="$1" filter="$2" path tmp
+  shift 2
+  path="$(bf_rec_path "$id")"
+  tmp="${path}.tmp.$$"
+  jq -c "$@" "$filter" "$path" >"$tmp"
+  mv "$tmp" "$path"
+}
+
+# bf_locked <id> <cmd...>: run under the request's exclusive lock.
+bf_locked() {
+  local id="$1"
+  shift
+  mkdir -p "${BF_STATE_DIR}"
+  (
+    flock 9
+    "$@"
+  ) 9>"${BF_STATE_DIR}/${id}.lock"
+}
+
+# bf_post <edit message id or ""> <text> [Label=data ...]; prints message id.
+bf_post() {
+  local edit="$1" text="$2" b
+  shift 2
+  local args=(telegram-bots --instance "${TELEGRAM_BOTS_INSTANCE}" post)
+  if [ -n "${TELEGRAM_BOTS_CHAT_ID}" ]; then
+    args+=(--chat-id "${TELEGRAM_BOTS_CHAT_ID}")
+  fi
+  if [ -n "$edit" ]; then
+    args+=(--edit-message-id "$edit")
+  fi
+  for b in "$@"; do
+    args+=(--button "$b")
+  done
+  args+=(-- "$text")
+  "${args[@]}"
+}
+
+# Creates the record (and message) for a request. Prints the request id.
+bf_working_start() {
+  local id mid
+  id="$(bf_new_id)"
+  mkdir -p "${BF_STATE_DIR}"
+  jq -nc --arg id "$id" '{id:$id,status:"working",message_id:null}' >"$(bf_rec_path "$id")"
+  if mid="$(bf_post "" "Working on it..." "Auto-confirm=w:${id}" 2>/dev/null)" && [ -n "$mid" ]; then
+    bf_locked "$id" bf_rec_update "$id" '.message_id = ($m|tonumber)' --arg m "$mid"
+  fi
+  printf '%s' "$id"
+}
+
+# Edit the request's message (or send one if it never got posted). Lock held.
+bf_render() {
+  local id="$1" text="$2" mid
+  shift 2
+  mid="$(bf_rec_get "$id" '.message_id // empty')"
+  if [ -n "$mid" ]; then
+    bf_post "$mid" "$text" "$@" >/dev/null 2>&1 || true
+  elif mid="$(bf_post "" "$text" "$@" 2>/dev/null)" && [ -n "$mid" ]; then
+    bf_rec_update "$id" '.message_id = ($m|tonumber)' --arg m "$mid"
+  fi
+}
+
+bf_summary_many() {
+  local actions="$1"
+  if [ "$(jq 'length' <<<"$actions")" -eq 1 ]; then
+    bf_summary "$(jq -c '.[0]' <<<"$actions")"
+    return
+  fi
+  jq -r --arg today "$(bf_today)" '
+    "Log \(length) expenses?\nDate: \($today)\n"
+    + (map("• \(.amount) \(.description) (paid by \(.payer))") | join("\n"))
+  ' <<<"$actions"
+}
+
+# Performs every action (lock held), stores undo records, shows Undo button.
+bf_do_confirm_locked() {
+  local id="$1" actions count i item res results="[]" text="" any_undo
+  actions="$(bf_rec_get "$id" '.actions | tojson')"
+  count="$(jq 'length' <<<"$actions")"
+  bf_rec_update "$id" '.status = "performing"'
+  for ((i = 0; i < count; i++)); do
+    item="$(jq -c --argjson i "$i" '.[$i]' <<<"$actions")"
+    if ! res="$(bf_perform "$item" 2>&1)" || ! jq -e . >/dev/null 2>&1 <<<"$res"; then
+      res="$(jq -nc --arg text "Failed: ${res:-error}" '{text:$text,undo:null}')"
+    fi
+    results="$(jq -c --argjson r "$res" '. + [$r + {undone:false}]' <<<"$results")"
+    text+="$(jq -r '.text' <<<"$res")"$'\n'
+  done
+  bf_rec_update "$id" '.status = "done" | .results = $r' --argjson r "$results"
+  any_undo="$(jq 'any(.[]; .undo != null)' <<<"$results")"
+  text="${text%$'\n'}"
+  if [ "$any_undo" = true ]; then
+    bf_render "$id" "$text" "Undo=u:${id}"
+  else
+    bf_render "$id" "$text"
+  fi
+}
+
+bf_present_locked() {
+  local id="$1" actions="$2" summary="$3" status
+  status="$(bf_rec_get "$id" '.status')"
+  bf_rec_update "$id" '.actions = $a | .summary = $s' --argjson a "$actions" --arg s "$summary"
+  if [ "$status" = auto ]; then
+    bf_do_confirm_locked "$id"
+  else
+    bf_rec_update "$id" '.status = "ready"'
+    bf_render "$id" "$summary" "Confirm=c:${id}:y" "Cancel=c:${id}:n"
+  fi
+}
+
+# Present bound actions (JSON array): performs now if Auto-confirm was pressed
+# while working, otherwise shows Confirm / Cancel. Prints nothing.
+bf_present() {
+  local actions="$1" id="${BF_REQ_ID:-}"
+  if [ -z "$id" ] || [ ! -e "$(bf_rec_path "$id")" ]; then
+    mkdir -p "${BF_STATE_DIR}"
+    id="$(bf_new_id)"
+    jq -nc --arg id "$id" '{id:$id,status:"working",message_id:null}' >"$(bf_rec_path "$id")"
+  fi
+  bf_locked "$id" bf_present_locked "$id" "$actions" "$(bf_summary_many "$actions")"
+}
+
+# Replace the working message with plain text (errors, clarifications).
+bf_finish_text() {
+  local id="${BF_REQ_ID:-}" text="$1"
+  if [ -n "$id" ] && [ -e "$(bf_rec_path "$id")" ] \
+    && [ -n "$(bf_rec_get "$id" '.message_id // empty')" ]; then
+    bf_locked "$id" bf_finish_text_locked "$id" "$text"
+  else
+    printf '%s\n' "$text"
+  fi
+}
+
+bf_finish_text_locked() {
+  bf_rec_update "$1" '.status = "closed"'
+  bf_render "$1" "$2"
+}
+
+# Wrap a handler: working message first, then edit it with any stdout text.
+bf_with_working() {
+  local out rc=0
+  BF_REQ_ID="$(bf_working_start)"
+  out="$("$@")" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    bf_finish_text "That failed. Please try again."
+    return 0
+  fi
+  if [ -n "$out" ]; then
+    bf_finish_text "$out"
+  elif [ -e "$(bf_rec_path "$BF_REQ_ID")" ] \
+    && [[ "$(bf_rec_get "$BF_REQ_ID" '.status')" == working ]]; then
+    bf_finish_text "Nothing to do."
+  fi
+}
+
 bf_confirm_perform() {
-  local action_json="$1"
-  local kind prepared summary choice
+  local action_json="$1" kind prepared
   kind="$(printf '%s' "$action_json" | jq -r '.kind')"
   if [ "$kind" = "expense" ]; then
     prepared="$(bf_bind_expense_payer "$action_json")" || {
@@ -240,21 +424,13 @@ bf_confirm_perform() {
     }
     action_json="$prepared"
   fi
-  summary="$(bf_summary "$action_json")"
-  if ! choice="$(bf_ask "$summary")"; then
-    return 0
-  fi
-  if [ "$choice" != "confirm" ]; then
-    return 0
-  fi
-  bf_perform "$action_json"
+  bf_present "$(jq -c '[.]' <<<"$action_json")"
 }
 
-# Propose → confirm → perform for several expenses at once (one prompt).
-# $1: JSON array of {amount,description,payer}. Prints per-expense results.
+# $1: JSON array of {amount,description,payer}.
 bf_confirm_perform_many() {
   local actions_json="$1"
-  local count i item prepared bound="[]" errors="" summary today choice out=""
+  local count i item prepared bound="[]" errors=""
   count="$(printf '%s' "$actions_json" | jq 'length')"
   [ "$count" -gt 0 ] || return 0
   for ((i = 0; i < count; i++)); do
@@ -269,21 +445,82 @@ bf_confirm_perform_many() {
     printf '%s' "$errors"
     return 0
   fi
-  today="$(bf_today)"
-  summary="$(jq -r --arg today "$today" '
-    "Log \(length) expenses?\nDate: \($today)\n"
-    + (map("• \(.amount) \(.description) (paid by \(.payer))") | join("\n"))
-  ' <<<"$bound")"
-  if ! choice="$(bf_ask "$summary")"; then
+  bf_present "$bound"
+}
+
+# --- button callbacks (callbackCommand): w:<id> auto, c:<id>:y|n, u:<id> ---
+
+bf_cb_sync_message() {
+  local id="$1"
+  if [ -n "${TELEGRAM_BOTS_CALLBACK_MESSAGE_ID:-}" ]; then
+    bf_rec_update "$id" '.message_id = ($m|tonumber)' --arg m "${TELEGRAM_BOTS_CALLBACK_MESSAGE_ID}"
+  fi
+}
+
+bf_cb_auto_locked() {
+  local id="$1"
+  bf_cb_sync_message "$id"
+  [ "$(bf_rec_get "$id" '.status')" = working ] || return 0
+  bf_rec_update "$id" '.status = "auto"'
+  bf_render "$id" "Working on it... will auto-confirm when ready."
+}
+
+bf_cb_confirm_locked() {
+  local id="$1"
+  bf_cb_sync_message "$id"
+  [ "$(bf_rec_get "$id" '.status')" = ready ] || return 0
+  bf_do_confirm_locked "$id"
+}
+
+bf_cb_cancel_locked() {
+  local id="$1"
+  bf_cb_sync_message "$id"
+  [ "$(bf_rec_get "$id" '.status')" = ready ] || return 0
+  bf_rec_update "$id" '.status = "cancelled"'
+  bf_render "$id" "Cancelled."
+}
+
+bf_cb_undo_locked() {
+  local id="$1" count i undo failed=0 text
+  bf_cb_sync_message "$id"
+  [ "$(bf_rec_get "$id" '.status')" = done ] || return 0
+  count="$(bf_rec_get "$id" '.results | length')"
+  for ((i = 0; i < count; i++)); do
+    undo="$(bf_rec_get "$id" ".results[$i] | select(.undone == false and .undo != null) | .undo | tojson")"
+    [ -n "$undo" ] || continue
+    if bf_undo_item "$undo" 2>/dev/null; then
+      bf_rec_update "$id" '.results[$i].undone = true' --argjson i "$i"
+    else
+      failed=$((failed + 1))
+    fi
+  done
+  if [ "$failed" -eq 0 ]; then
+    bf_rec_update "$id" '.status = "undone"'
+    text="$(bf_rec_get "$id" '[.results[] | select(.undo != null) | .text] | join("\n")')"
+    bf_render "$id" "Undone:"$'\n'"${text}"
+  else
+    text="$(bf_rec_get "$id" '[.results[].text] | join("\n")')"
+    bf_render "$id" "${text}"$'\n'"Undo failed for ${failed} item(s). Try again." "Undo=u:${id}"
+  fi
+}
+
+bf_handle_callback() {
+  local data="${TELEGRAM_BOTS_CALLBACK_DATA:-}" id fn
+  case "$data" in
+    w:*) id="${data#w:}"; fn=bf_cb_auto_locked ;;
+    c:*:y) id="${data#c:}"; id="${id%:y}"; fn=bf_cb_confirm_locked ;;
+    c:*:n) id="${data#c:}"; id="${id%:n}"; fn=bf_cb_cancel_locked ;;
+    u:*) id="${data#u:}"; fn=bf_cb_undo_locked ;;
+    *) return 0 ;;
+  esac
+  bf_valid_id "$id" || return 0
+  if [ ! -e "$(bf_rec_path "$id")" ]; then
+    if [ -n "${TELEGRAM_BOTS_CALLBACK_MESSAGE_ID:-}" ]; then
+      bf_post "${TELEGRAM_BOTS_CALLBACK_MESSAGE_ID}" "That request expired." >/dev/null 2>&1 || true
+    fi
     return 0
   fi
-  [ "$choice" = "confirm" ] || return 0
-  count="$(jq 'length' <<<"$bound")"
-  for ((i = 0; i < count; i++)); do
-    item="$(jq -c --argjson i "$i" '.[$i]' <<<"$bound")"
-    out+="$(bf_perform "$item")"$'\n'
-  done
-  printf '%s' "$out"
+  bf_locked "$id" "$fn" "$id"
 }
 
 # Dispatch an interpret result (ACTION:/ACTIONS:/CLARIFY:).
@@ -588,7 +825,7 @@ print(raw[s : e + 1])
 /cal 2026-10-25 15:00 90 dentist
 /cal dentist tomorrow 3pm
 
-Free-form also works — the assistant reads it, then you confirm before it is saved."
+Free-form also works — the assistant reads it, then you tap Confirm, or tap Auto-confirm while it works and Undo afterwards."
       fi
       echo "CLARIFY:${reply}"
       ;;
@@ -598,7 +835,7 @@ Free-form also works — the assistant reads it, then you confirm before it is s
   esac
 }
 
-bf_handle_forced() {
+bf_handle_forced_inner() {
   local kind="$1" # expense|task|calendar
   shift
   local args="$*"
@@ -637,7 +874,7 @@ bf_handle_forced() {
   bf_dispatch_interpreted "$interpreted"
 }
 
-bf_handle_default() {
+bf_handle_default_inner() {
   # Prefer the raw message: argv is whitespace-split so newlines are lost.
   local text="${TELEGRAM_BOTS_TEXT:-$*}"
   text="$(printf '%s' "$text" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
@@ -652,11 +889,19 @@ bf_handle_default() {
 /cal 2026-10-25 15:00 90 dentist
 /cal dentist tomorrow 3pm
 
-Free-form also works — the assistant reads it, then you confirm before it is saved."
+Free-form also works — the assistant reads it, then you tap Confirm, or tap Auto-confirm while it works and Undo afterwards."
     return 0
   fi
 
   local interpreted
   interpreted="$(bf_interpret "" "$text" "")"
   bf_dispatch_interpreted "$interpreted"
+}
+
+bf_handle_forced() {
+  bf_with_working bf_handle_forced_inner "$@"
+}
+
+bf_handle_default() {
+  bf_with_working bf_handle_default_inner "$@"
 }
