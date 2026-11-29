@@ -35,6 +35,11 @@ let
     in
     pkgs.writeShellScript "tailscale-serve-https-apply" ''
       set -euo pipefail
+      # tailscaled may not be connected yet at boot; wait up to 2 minutes.
+      for _ in $(seq 60); do
+        ${ts} status --json 2>/dev/null | ${lib.getExe pkgs.gnugrep} -q '"BackendState": "Running"' && break
+        sleep 2
+      done
       ${lib.concatStringsSep "\n" lines}
     '';
 in

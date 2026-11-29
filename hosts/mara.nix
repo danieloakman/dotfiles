@@ -233,7 +233,9 @@ in
       device = "/dev/disk/by-uuid/567A58A4260BD810";
       # Kernel driver; avoids ntfs-3g (heap OOB / LPE fixed only in 2026.11.23, not in nixpkgs yet).
       fsType = "ntfs3";
-      options = [ "umask=000" ]; # match ntfs-3g permissive perms; services run as other users
+      # umask matches ntfs-3g permissive perms; services run as other users.
+      # nofail + short device timeout so a dirty/missing disk cannot block boot.
+      options = [ "umask=000" "nofail" "x-systemd.device-timeout=10s" ];
     };
   };
   systemd.tmpfiles.rules = [
