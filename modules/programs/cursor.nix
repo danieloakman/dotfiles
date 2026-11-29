@@ -152,13 +152,20 @@ in
           # The updater rewrites the ~/.local/bin symlinks between switches.
           # Re-point them at the Nix CLI whenever they change.
           systemd.user.services.cursor-agent-pin = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
-            Unit.Description = "Pin ~/.local/bin cursor-agent/agent to the Nix CLI";
+            Unit = {
+              Description = "Pin ~/.local/bin cursor-agent/agent to the Nix CLI";
+              # Updater churn must not trip the start-rate limit.
+              StartLimitIntervalSec = 0;
+            };
+            # Also repair at login, not only on path changes.
+            Install.WantedBy = [ "default.target" ];
             Service = {
               Type = "oneshot";
               ExecStart = "${pkgs.writeShellScript "cursor-agent-pin" ''
                 for n in agent cursor-agent; do
                   p=${env.home}/.local/bin/$n
-                  [ "$(readlink "$p" 2>/dev/null)" = "${agentBin}" ] || ln -sfn ${agentBin} "$p"
+                  [ "$(${pkgs.coreutils}/bin/readlink "$p" 2>/dev/null)" = "${agentBin}" ] \
+                    || ${pkgs.coreutils}/bin/ln -sfn ${agentBin} "$p"
                 done
               ''}";
             };
