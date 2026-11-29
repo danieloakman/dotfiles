@@ -123,10 +123,8 @@ follows = { nixpkgs = "nixpkgs" }
 url = "github:modem-dev/hunk"
 follows = { nixpkgs = "nixpkgs", bun2nix = "bun2nix" }
 
-# Temporarily pinned to telegram-bots PR #7 head for Mara testing.
-# Move this pin to the merged main commit before merging this PR.
 [inputs.telegram-bots]
-url = "github:danieloakman/telegram-bots?rev=f9042d462abffd7bcc5f1693fc51724b77681ae4"
+url = "github:danieloakman/telegram-bots?rev=7a05e7c5cbd19f26bd155d8311f3eb1e574c9745"
 follows = { nixpkgs = "nixpkgs", flake-utils = "flake-utils" }
 
 [inputs.grok-bot]
