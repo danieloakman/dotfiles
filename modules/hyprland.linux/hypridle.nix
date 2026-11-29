@@ -51,7 +51,7 @@ in
       settings = {
         general = {
           before_sleep_cmd = "loginctl lock-session"; # Lock before suspending
-          after_sleep_cmd = "hyprctl dispatch dpms on";
+          after_sleep_cmd = "hyprctl dispatch 'hl.dsp.dpms({ action = \"on\" })'";
           ignore_dbus_inhibit = false;
           lock_cmd = "pidof hyprlock || hyprlock"; # Avoid starting hyprlock multiple times
         };
@@ -69,8 +69,8 @@ in
           {
             # 10 minutes of idle and turn screen off
             timeout = 600;
-            on-timeout = "hyprctl dispatch dpms off";
-            on-resume = "hyprctl dispatch dpms on";
+            on-timeout = "hyprctl dispatch 'hl.dsp.dpms({ action = \"off\" })'";
+            on-resume = "hyprctl dispatch 'hl.dsp.dpms({ action = \"on\" })'";
           }
           {
             # 15 minutes of idle and suspend
