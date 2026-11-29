@@ -50,6 +50,8 @@ S
 cat >"$tmp/gws" <<'S'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_DIR/gws.log"
+# Real gws prints this notice on stderr for every call.
+echo "Using keyring backend: keyring" >&2
 case "$*" in
   *"tasks tasks insert"*) echo '{"id":"t1"}' ;;
   *"+insert"*) echo '{"id":"e1"}' ;;
@@ -254,6 +256,15 @@ id="$(rec_id)"
 press "c:$id:y"
 press "u:$id"
 check "calendar: delete by id" "$(cat "$tmp/gws.log")" '"eventId":"e1"'
+
+# --- Regression: gws stderr notice must not break the result or drop Undo ---
+reset
+bf_handle_forced calendar 2026-10-25 15:00 dentist >/dev/null
+id="$(rec_id)"
+press "c:$id:y"
+refute "stderr: no Failed result" "$(last_text)" "Failed"
+refute "stderr: no keyring noise in message" "$(last_text)" "keyring"
+check "stderr: undo button present" "$(last_buttons)" "Undo=u:$id"
 
 # --- Bad callback ids and expired records ---
 reset

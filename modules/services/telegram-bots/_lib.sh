@@ -335,15 +335,18 @@ bf_summary_many() {
 
 # Performs every action (lock held), stores undo records, shows Undo button.
 bf_do_confirm_locked() {
-  local id="$1" actions count i item res results="[]" text="" any_undo
+  local id="$1" actions count i item res errf results="[]" text="" any_undo
   actions="$(bf_rec_get "$id" '.actions | tojson')"
   count="$(jq 'length' <<<"$actions")"
   bf_rec_update "$id" '.status = "performing"'
   for ((i = 0; i < count; i++)); do
     item="$(jq -c --argjson i "$i" '.[$i]' <<<"$actions")"
-    if ! res="$(bf_perform "$item" 2>&1)" || ! jq -e . >/dev/null 2>&1 <<<"$res"; then
-      res="$(jq -nc --arg text "Failed: ${res:-error}" '{text:$text,undo:null}')"
+    # stdout only: tools like gws print notices ("Using keyring backend") on stderr.
+    errf="$(mktemp)"
+    if ! res="$(bf_perform "$item" 2>"$errf")" || ! jq -e . >/dev/null 2>&1 <<<"$res"; then
+      res="$(jq -nc --arg text "Failed: $(tail -c 300 "$errf")" '{text:$text,undo:null}')"
     fi
+    rm -f "$errf"
     results="$(jq -c --argjson r "$res" '. + [$r + {undone:false}]' <<<"$results")"
     text+="$(jq -r '.text' <<<"$res")"$'\n'
   done
