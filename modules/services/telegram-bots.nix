@@ -112,6 +112,12 @@ let
         description = "Optional runner for free-form messages (no leading /).";
       };
 
+      callbackCommand = lib.mkOption {
+        type = lib.types.nullOr (lib.types.submodule runnableModule);
+        default = null;
+        description = "Optional runner for inline button presses (Auto-confirm / Confirm / Undo).";
+      };
+
       commands = lib.mkOption {
         type = lib.types.attrsOf (lib.types.submodule commandModule);
         default = { };
@@ -184,7 +190,7 @@ in
       readOnly = true;
       description = ''
         Packages for instances.brown-fam commands / defaultCommand
-        (expense, task, cal, default).
+        (expense, task, cal, default, callback).
       '';
     };
   };
@@ -241,7 +247,7 @@ in
                 inherit (inst) context;
                 features.builtinHelp = inst.features.builtinHelp;
                 inherit (inst) extraEnvironment;
-                inherit (inst) defaultCommand;
+                inherit (inst) defaultCommand callbackCommand;
                 inherit (inst) commands;
               })
               enabledInstances;

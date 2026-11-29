@@ -194,6 +194,10 @@ in
               timeoutSec = 660;
             };
           };
+          callbackCommand = {
+            package = bf.callback;
+            timeoutSec = 120;
+          };
           defaultCommand = {
             package = bf.default;
             timeoutSec = 660;
