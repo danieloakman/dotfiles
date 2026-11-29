@@ -18,6 +18,10 @@ in
   config = lib.mkIf config.my.programs.bun-scripts.enable {
     environment.systemPackages = [ bunScriptsPackage ];
 
+    # Keep fetched npm deps + bun2nix toolchain out of `nh clean`, so the next
+    # bun-scripts change rebuilds warm instead of re-fetching ~550 MiB.
+    system.extraDependencies = bunScriptsPackage.buildInputsToKeep;
+
     my.programs.agents.skill-dirs.gmail-api = lib.mkIf
       (
         config.my.programs.bun-scripts.enable-agent-skill
