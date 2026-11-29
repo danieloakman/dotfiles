@@ -8,27 +8,24 @@ let
   wallpaperPath = lib.optionalString (cfg.hyprpaper.wallpaper != null) (toString cfg.hyprpaper.wallpaper);
   gamemodeScript = pkgs.writeShellScriptBin "start" ''
     HYPRGAMEMODE=$(hyprctl getoption animations:enabled | awk 'NR==1{print $2}')
-    if [ "$HYPRGAMEMODE" = 1 ] ; then
-      hyprctl --batch "\
-        keyword animations:enabled 0;\
-        keyword decoration:shadow:enabled 0;\
-        keyword decoration:blur:enabled 0;\
-        keyword general:gaps_in 0;\
-        keyword general:gaps_out 0;\
-        keyword general:border_size 1;\
-        keyword decoration:rounding 0"
+    if [ "$HYPRGAMEMODE" = true ] ; then
+      hyprctl eval 'hl.config({
+        animations = { enabled = false },
+        decoration = { shadow = { enabled = false }, blur = { enabled = false }, rounding = 0 },
+        general = { gaps_in = 0, gaps_out = 0, border_size = 1 },
+      })'
       exit
     fi
     hyprctl reload
   '';
   screenSaveScript = pkgs.writeShellScriptBin "screen-save" ''
     mouse_move_enables_dpms=$(hyprctl getoption misc:mouse_move_enables_dpms | awk 'NR==1{print $2}')
-    if [ "$mouse_move_enables_dpms" = 1 ] ; then
-      hyprctl keyword misc:mouse_move_enables_dpms 0
-      hyprctl dispatch dpms off
+    if [ "$mouse_move_enables_dpms" = true ] ; then
+      hyprctl eval 'hl.config({ misc = { mouse_move_enables_dpms = false } })'
+      hyprctl dispatch 'hl.dsp.dpms({ action = "off" })'
     else
-      hyprctl keyword misc:mouse_move_enables_dpms 1
-      hyprctl dispatch dpms on
+      hyprctl eval 'hl.config({ misc = { mouse_move_enables_dpms = true } })'
+      hyprctl dispatch 'hl.dsp.dpms({ action = "on" })'
     fi
   '';
   vivaldiExe = lib.getExe pkgs.vivaldi;
