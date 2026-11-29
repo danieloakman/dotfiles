@@ -61,7 +61,8 @@ in
           settings = {
             autosu = true;
             backup = true;
-            clipboard = "external";
+            # No X/Wayland on servers: use OSC 52 via the terminal.
+            clipboard = if env.deviceType == "server" then "terminal" else "external";
             cursorline = true;
             detectindent = true;
             diffgutter = true;
