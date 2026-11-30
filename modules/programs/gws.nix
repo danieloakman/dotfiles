@@ -64,6 +64,8 @@ let
       echo ""
       echo '**Gmail search / list / read / attachments:** prefer the `gmail-api` skill (`gmail-api search -j`, `gmail-api read <id> -j`, `gmail-api attachments <id> -j`, `gmail-api download <id> <file>`) over `gws-gmail-triage` / `gws-gmail-read` / raw attachment gets.'
       echo ""
+      echo '**Tasks:** prefer the `gtasks-api` skill (`gtasks-api list -j`, `search`, `add`, `done`, ...) over `gws-tasks`; use gws only for operations it does not cover.'
+      echo ""
       echo '## Index'
       echo ""
       for dir in ${gwsSkillsSrc}/*/; do
@@ -73,6 +75,9 @@ let
           case "$name" in
             gws-gmail-triage|gws-gmail-read)
               echo "- **$name** — $desc *(prefer gmail-api)*"
+              ;;
+            gws-tasks)
+              echo "- **$name** — $desc *(prefer gtasks-api)*"
               ;;
             *)
               echo "- **$name** — $desc"
