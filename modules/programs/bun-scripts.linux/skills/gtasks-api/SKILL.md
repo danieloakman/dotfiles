@@ -17,7 +17,7 @@ description: >-
 - Notes are truncated at 4k chars (`truncated: true`); use `-F` only when you must read the rest.
 - `delete`, `clear-completed`, `lists delete` need `--yes`. Only pass it after the user explicitly asked for that deletion.
 - Never guess task ids; take them from `list` / `search` output.
-- Dates are date only (the API drops time). Relative dates (`today`, `tomorrow`, `+Nd`) use `--tz <IANA>`, else env `GTASKS_TZ`, else `Australia/Sydney`. Invalid names error.
+- Dates are date only (the API drops time). Relative dates (`today`, `tomorrow`, `+Nd`) use `--tz <IANA>`, else the `TZ` env var, else the system zone. Invalid names error.
 - For anything not covered here (e.g. raw API fields, assigned tasks) load the **gws** skill.
 
 ## Lists

@@ -6,8 +6,8 @@ import { gwsJson } from './utils/gws';
 
 /** Default max chars of notes in output; use -F to disable. */
 const NOTES_MAX = 4000;
-const DEFAULT_TZ = 'Australia/Sydney';
-let tz = DEFAULT_TZ;
+const SYSTEM_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+let tz = SYSTEM_TZ;
 const DAY_MS = 86_400_000;
 
 const taskSchema = z.object({
@@ -47,9 +47,9 @@ export type OutTask = {
 
 // ---------- dates (configurable tz; API stores date only) ----------
 
-/** Set the tz for relative dates: --tz flag, else GTASKS_TZ, else default. Exits if invalid. */
+/** Set the tz for relative dates: --tz flag, else TZ env, else system zone. Exits if invalid. */
 export function useTz(flag?: string): void {
-	const name = flag?.trim() || process.env.GTASKS_TZ?.trim() || DEFAULT_TZ;
+	const name = flag?.trim() || process.env.TZ?.trim() || SYSTEM_TZ;
 	try {
 		new Intl.DateTimeFormat('en-CA', { timeZone: name });
 	} catch {
@@ -413,7 +413,7 @@ Options
   --json, -j           Compact JSON
   --full, -F           Do not truncate notes (${NOTES_MAX} chars)
 
-Dates: YYYY-MM-DD, today, tomorrow, +Nd (tz: --tz or $GTASKS_TZ, default ${DEFAULT_TZ})
+Dates: YYYY-MM-DD, today, tomorrow, +Nd (tz: --tz, else $TZ, else system: ${SYSTEM_TZ})
 		`.trimStart(),
 		{ importMeta: import.meta, argv, flags: { ...common, ...widen } }
 	);
@@ -515,7 +515,7 @@ Usage
 Options
   --list, -l <list>   Target list (default @default)
   --due <date>        YYYY-MM-DD, today, tomorrow, +Nd
-  --tz <iana>         Timezone for relative dates (env GTASKS_TZ)
+  --tz <iana>         Timezone for relative dates (default $TZ / system)
   --notes <text>      Notes
   --parent <id>       Create as subtask of this task
   --json, -j
@@ -572,7 +572,7 @@ Options
   --title <text>
   --notes <text>      Replace notes ('' with --clear-notes to remove)
   --due <date>        YYYY-MM-DD, today, tomorrow, +Nd
-  --tz <iana>         Timezone for relative dates (env GTASKS_TZ)
+  --tz <iana>         Timezone for relative dates (default $TZ / system)
   --clear-due         Remove due date
   --clear-notes       Remove notes
   --json, -j
