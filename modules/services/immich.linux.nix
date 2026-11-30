@@ -119,12 +119,16 @@ in
 
       users.users = {
         ${user} = {
-          extraGroups = [ "video" "render" ];
+          # storage: read/write on /run/media/HDD_1 (root:storage 0770).
+          extraGroups = [ "video" "render" "storage" ];
         };
         ${env.user} = {
           extraGroups = [ group "video" "render" ];
         };
       };
+
+      # PrivateUsers maps other gids (storage) to nogroup, defeating the group access.
+      systemd.services.immich-server.serviceConfig.PrivateUsers = lib.mkForce false;
 
       environment.systemPackages = [ pkgs.immich-cli ];
 
