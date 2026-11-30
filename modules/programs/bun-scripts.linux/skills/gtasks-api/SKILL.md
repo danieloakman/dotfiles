@@ -22,7 +22,7 @@ description: >-
 
 ## Lists
 
-`<list>` / `--list` / `-l` accepts a list id or a case-insensitive title (exact, then substring). Ambiguous titles error with candidates. Default `@default`. `lists rename` / `lists delete` require an exact id or full title (no substring, no `@default`).
+`<list>` / `--list` / `-l` accepts a list id or a case-insensitive title (exact, then substring). Ambiguous titles error with candidates. Default `@default`. `lists rename` / `lists delete` / `clear-completed` require an exact id or full title (no substring, no `@default`). Quote multi-word list refs: `lists rename "Home Shopping" Shopping`. `--all-lists` cannot be combined with a list (`-l` or positional).
 
 ```bash
 gtasks-api lists -j
@@ -44,7 +44,7 @@ gtasks-api search rent -j                  # title + notes, open only
 gtasks-api search rent --all-lists --all -j
 ```
 
-Output: `{ tasks: [{ id, title, status: open|done, due?, notes?, truncated?, parent?, list?, sub? }], more? }`. `more: true` means `--max` (default 50) cut the result. Without `-j`: one line per task, `[ ] id due title`, subtasks indented, ` (list)` suffix with `--all-lists`. `parent` appears only when the parent is not in the result set.
+Output: `{ tasks: [{ id, title, status: open|done, due?, notes?, truncated?, parent?, list?, sub? }], more? }`. `more: true` means `--max` (default 50) cut the result. Without `-j`: one line per task, `[ ] id due title`, subtasks indented, ` (list)` suffix with `--all-lists`. In `list`, `parent` appears only when the parent is not in the result set; `search` never nests, so subtasks always carry `parent`. `add`/`edit` output is never truncated.
 
 ## Write
 
@@ -54,7 +54,7 @@ gtasks-api add "Subtask" --parent <id> -j
 gtasks-api edit <id> --title "New" --due tomorrow -j
 gtasks-api edit <id> --clear-due --clear-notes -j   # --clear-X with --X: the set value wins
 gtasks-api done <id> -j        # undone <id> reopens
-gtasks-api move <id> --parent <id> | --after <id> | --to-list Home -j
+gtasks-api move <id> --parent <id> | --top | --after <id> | --to-list Home -j   # --top promotes a subtask to top level
 gtasks-api delete <id> --yes
 gtasks-api clear-completed --yes -l Home    # hides completed tasks
 ```

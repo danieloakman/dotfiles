@@ -345,8 +345,10 @@ async function runLists(argv: string[]) {
 Usage
   $ gtasks-api lists [-j]
   $ gtasks-api lists create <title>
-  $ gtasks-api lists rename <list> <new title>
-  $ gtasks-api lists delete <list> --yes
+  $ gtasks-api lists rename "<list>" <new title>
+  $ gtasks-api lists delete "<list>" --yes
+
+<list> is one arg (quote multi-word titles); exact id or full title only.
 
 Options
   --json, -j   Compact JSON
@@ -380,7 +382,8 @@ Options
 			out({ id: l.id, title: l.title }, flags.json, `Created ${l.id} ${l.title}`);
 		} else if (sub === 'rename') {
 			const title = rest.slice(1).join(' ').trim();
-			if (!rest[0] || !title) exit('Usage: lists rename <list> <new title>');
+			if (!rest[0] || !title)
+				exit('Usage: lists rename "<list>" <new title> (quote multi-word list)');
 			const id = await resolveList(rest[0], { exact: true });
 			const l = await gwsJson(
 				[
@@ -396,9 +399,10 @@ Options
 			);
 			out({ id: l.id, title: l.title }, flags.json, `Renamed ${l.id} ${l.title}`);
 		} else if (sub === 'delete') {
-			if (!rest[0]) exit('Usage: lists delete <list> --yes');
+			if (!rest[0] || rest.length > 1)
+				exit('Usage: lists delete <list> --yes (quote multi-word list titles)');
 			requireYes(flags.yes, 'delete a list');
-			const id = await resolveList(rest.join(' '), { exact: true });
+			const id = await resolveList(rest[0], { exact: true });
 			await gwsJson(
 				['tasks', 'tasklists', 'delete', '--params', JSON.stringify({ tasklist: id })],
 				z.unknown()
@@ -435,26 +439,18 @@ Dates: YYYY-MM-DD, today, tomorrow, +Nd (tz: --tz, else $TZ, else system: ${SYST
 	useTz(flags.tz);
 	await wrap('List', async () => {
 		const opts = listOpts(flags);
-		const lists = await targets(flags.allLists, input.join(' '));
+		const ref = input.join(' ') || flags.list;
+		if (flags.allLists && ref) throw new Error('--all-lists cannot be combined with a list');
+		const lists = await targets(flags.allLists, ref);
 		const named = flags.allLists;
-		const all: OutTask[] = [];
-		let more = false;
+		const flat: OutTask[] = [];
 		for (const l of lists) {
 			const tasks = await fetchTasks(l.id, opts, flags.max + 1);
-			const nested = nest(tasks.map((t) => toOut(t, flags.full, named ? l.title : undefined)));
-			all.push(...nested);
+			flat.push(...tasks.map((t) => toOut(t, flags.full, named ? l.title : undefined)));
 		}
-		const count = (ts: OutTask[]): number => ts.reduce((n, t) => n + 1 + count(t.sub ?? []), 0);
-		const capped: OutTask[] = [];
-		let n = 0;
-		for (const t of all) {
-			if (n >= flags.max) {
-				more = true;
-				break;
-			}
-			capped.push(t);
-			n += count([t]);
-		}
+		// Cap on the flat count (parents precede children), then nest.
+		const more = flat.length > flags.max;
+		const capped = nest(flat.slice(0, flags.max));
 		printTasks(capped, flags.json, more ? { more: true } : {});
 	});
 }
@@ -486,6 +482,7 @@ Options
 	}
 	await wrap('Search', async () => {
 		const opts = listOpts(flags);
+		if (flags.allLists && flags.list) throw new Error('--all-lists cannot be combined with --list');
 		const lists = await targets(flags.allLists, flags.list);
 		const hits: OutTask[] = [];
 		for (const l of lists) {
@@ -667,7 +664,8 @@ Usage
 
 Options
   --list, -l <list>   Source list (default @default)
-  --parent <id>       Make subtask of this task (omit for top level)
+  --parent <id>       Make subtask of this task
+  --top               Promote to top level (no parent)
   --after <id>        Place after this sibling
   --to-list <list>    Move to another list
   --json, -j
@@ -679,7 +677,8 @@ Options
 				...common,
 				parent: { type: 'string', default: '' },
 				after: { type: 'string', default: '' },
-				toList: { type: 'string', default: '' }
+				toList: { type: 'string', default: '' },
+				top: { type: 'boolean', default: false }
 			}
 		}
 	);
@@ -689,7 +688,9 @@ Options
 		showHelp(1);
 		exit('Provide a task id');
 	}
-	if (!flags.parent && !flags.after && !flags.toList) exit('Pass --parent, --after or --to-list');
+	if (flags.top && flags.parent) exit('Pass either --top or --parent');
+	if (!flags.parent && !flags.after && !flags.toList && !flags.top)
+		exit('Pass --parent, --top, --after or --to-list');
 	await wrap('Move', async () => {
 		const list = await resolveList(flags.list);
 		const dest = flags.toList ? await resolveList(flags.toList) : undefined;
@@ -759,7 +760,7 @@ Hides all completed tasks in the list.
 	if (flags.help) showHelp(0);
 	requireYes(flags.yes, 'clear completed tasks');
 	await wrap('Clear', async () => {
-		const list = await resolveList(flags.list);
+		const list = flags.list ? await resolveList(flags.list, { exact: true }) : '@default';
 		await gwsJson(
 			['tasks', 'tasks', 'clear', '--params', JSON.stringify({ tasklist: list })],
 			z.unknown()
