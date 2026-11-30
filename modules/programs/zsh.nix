@@ -60,6 +60,11 @@
             enable = true;
             enableZshIntegration = true;
             nix-direnv.enable = true;
+            # Orca worktrees: auto-trust so the first shell prompt doesn't race
+            # the setup script's `direnv allow` and print ".envrc is blocked".
+            config.whitelist.prefix = [
+              "${config.home-manager.users.${env.user}.home.homeDirectory}/orca/workspaces"
+            ];
           };
         };
       };
