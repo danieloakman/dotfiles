@@ -17,7 +17,7 @@ description: >-
 - Notes are truncated at 4k chars (`truncated: true`); use `-F` only when you must read the rest.
 - `delete`, `clear-completed`, `lists delete` need `--yes`. Only pass it after the user explicitly asked for that deletion.
 - Never guess task ids; take them from `list` / `search` output.
-- Dates are date only (the API drops time). Relative dates (`today`, `tomorrow`, `+Nd`) use `--tz <IANA>`, else the `TZ` env var, else the system zone. An invalid `--tz` errors; an invalid `TZ` env value falls back to the system zone.
+- Dates are date only. The Tasks API cannot store a due time (verified: `due` with a time component is truncated to the date at 00:00Z), so there is no `--time` flag. If the user wants a time, put it in the title or notes (e.g. `"Call dentist 09:30"`), or offer a Calendar event via the **gws** skill. Do not create the extra event unasked. Relative dates (`today`, `tomorrow`, `+Nd`) use `--tz <IANA>`, else the `TZ` env var, else the system zone. An invalid `--tz` errors; an invalid `TZ` env value falls back to the system zone.
 - For anything not covered here (e.g. raw API fields, assigned tasks) load the **gws** skill.
 
 ## Lists
