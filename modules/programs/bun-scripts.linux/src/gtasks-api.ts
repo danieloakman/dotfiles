@@ -6,7 +6,8 @@ import { gwsJson } from './utils/gws';
 
 /** Default max chars of notes in output; use -F to disable. */
 const NOTES_MAX = 4000;
-const TZ = 'Australia/Sydney';
+const DEFAULT_TZ = 'Australia/Sydney';
+let tz = DEFAULT_TZ;
 const DAY_MS = 86_400_000;
 
 const taskSchema = z.object({
@@ -44,11 +45,22 @@ export type OutTask = {
 	sub?: OutTask[];
 };
 
-// ---------- dates (Australia/Sydney; API stores date only) ----------
+// ---------- dates (configurable tz; API stores date only) ----------
 
-function sydneyToday(now = new Date()): string {
+/** Set the tz for relative dates: --tz flag, else GTASKS_TZ, else default. Exits if invalid. */
+export function useTz(flag?: string): void {
+	const name = flag?.trim() || process.env.GTASKS_TZ?.trim() || DEFAULT_TZ;
+	try {
+		new Intl.DateTimeFormat('en-CA', { timeZone: name });
+	} catch {
+		exit(`Invalid timezone "${name}" (use an IANA name, e.g. Australia/Sydney)`);
+	}
+	tz = name;
+}
+
+function todayInTz(now = new Date()): string {
 	return new Intl.DateTimeFormat('en-CA', {
-		timeZone: TZ,
+		timeZone: tz,
 		year: 'numeric',
 		month: '2-digit',
 		day: '2-digit'
@@ -63,7 +75,7 @@ function addDays(date: string, n: number): string {
 /** Accepts YYYY-MM-DD, today, tomorrow, +Nd. Returns YYYY-MM-DD. */
 export function parseDue(input: string, now = new Date()): string {
 	const s = input.trim().toLowerCase();
-	const today = sydneyToday(now);
+	const today = todayInTz(now);
 	if (s === 'today') return today;
 	if (s === 'tomorrow') return addDays(today, 1);
 	const rel = /^\+(\d+)d$/.exec(s);
@@ -281,7 +293,8 @@ const common = {
 	...helpFlag,
 	json: { type: 'boolean', shortFlag: 'j', default: false },
 	full: { type: 'boolean', shortFlag: 'F', default: false },
-	list: { type: 'string', shortFlag: 'l', default: '' }
+	list: { type: 'string', shortFlag: 'l', default: '' },
+	tz: { type: 'string', default: '' }
 } as const;
 
 const widen = {
@@ -400,11 +413,12 @@ Options
   --json, -j           Compact JSON
   --full, -F           Do not truncate notes (${NOTES_MAX} chars)
 
-Dates: YYYY-MM-DD, today, tomorrow, +Nd (Australia/Sydney)
+Dates: YYYY-MM-DD, today, tomorrow, +Nd (tz: --tz or $GTASKS_TZ, default ${DEFAULT_TZ})
 		`.trimStart(),
 		{ importMeta: import.meta, argv, flags: { ...common, ...widen } }
 	);
 	if (flags.help) showHelp(0);
+	useTz(flags.tz);
 	await wrap('List', async () => {
 		const opts = listOpts(flags);
 		const lists = await targets(flags.allLists, input.join(' '));
@@ -450,6 +464,7 @@ Options
 		{ importMeta: import.meta, argv, flags: { ...common, ...widen } }
 	);
 	if (flags.help) showHelp(0);
+	useTz(flags.tz);
 	const q = input.join(' ').trim().toLowerCase();
 	if (!q) {
 		showHelp(1);
@@ -500,6 +515,7 @@ Usage
 Options
   --list, -l <list>   Target list (default @default)
   --due <date>        YYYY-MM-DD, today, tomorrow, +Nd
+  --tz <iana>         Timezone for relative dates (env GTASKS_TZ)
   --notes <text>      Notes
   --parent <id>       Create as subtask of this task
   --json, -j
@@ -516,6 +532,7 @@ Options
 		}
 	);
 	if (flags.help) showHelp(0);
+	useTz(flags.tz);
 	const title = input.join(' ').trim();
 	if (!title) {
 		showHelp(1);
@@ -555,6 +572,7 @@ Options
   --title <text>
   --notes <text>      Replace notes ('' with --clear-notes to remove)
   --due <date>        YYYY-MM-DD, today, tomorrow, +Nd
+  --tz <iana>         Timezone for relative dates (env GTASKS_TZ)
   --clear-due         Remove due date
   --clear-notes       Remove notes
   --json, -j
@@ -573,6 +591,7 @@ Options
 		}
 	);
 	if (flags.help) showHelp(0);
+	useTz(flags.tz);
 	const id = input[0]?.trim();
 	if (!id) {
 		showHelp(1);
