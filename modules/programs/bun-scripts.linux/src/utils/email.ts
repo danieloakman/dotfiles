@@ -10,6 +10,8 @@ export interface EmailAttachment {
 	size: number;
 	/** True when Content-Disposition is inline (e.g. embedded images). */
 	inline: boolean;
+	/** Content-ID without angle brackets, when present. */
+	contentId?: string;
 }
 
 export interface EmailMessage {
@@ -149,7 +151,8 @@ export function collectAttachments(payload: GmailPart | undefined): EmailAttachm
 				filename: filename.replace(/[/\\]/g, '_'),
 				mimeType: part.mimeType ?? 'application/octet-stream',
 				size: part.body?.size ?? 0,
-				inline: disposition.startsWith('inline')
+				inline: disposition.startsWith('inline'),
+				contentId: headers['content-id']?.trim().replace(/^<|>$/g, '') || undefined
 			});
 		}
 		for (const child of part.parts ?? []) walk(child);

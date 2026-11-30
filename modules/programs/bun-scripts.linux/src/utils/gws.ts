@@ -10,8 +10,13 @@ const gwsErrorSchema = z.object({
 	})
 });
 
-export async function gwsJson<S extends ZodType>(args: string[], schema: S): Promise<z.infer<S>> {
-	const proc = Bun.spawn([GWS, ...args], { stdout: 'pipe', stderr: 'pipe' });
+export async function gwsJson<S extends ZodType>(
+	args: string[],
+	schema: S,
+	/** Working dir; gws only accepts `--upload` paths inside it. */
+	cwd?: string
+): Promise<z.infer<S>> {
+	const proc = Bun.spawn([GWS, ...args], { stdout: 'pipe', stderr: 'pipe', cwd });
 	const [stdout, stderr, exitCode] = await Promise.all([
 		new Response(proc.stdout).text(),
 		new Response(proc.stderr).text(),

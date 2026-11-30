@@ -36,6 +36,7 @@ in
           my = {
             programs = {
               rtk.enable = lib.mkDefault true;
+              clipboard.enable = lib.mkDefault true;
               hunk.enable = lib.mkDefault false;
               kitty.enable = lib.mkDefault true;
             };

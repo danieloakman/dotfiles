@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { $ } from 'bun';
 import meow from 'meow';
 import { exit, helpFlag } from './utils/cli';
+import * as cmds from './utils/gmail-cmds';
 import {
 	emailClient,
 	resolveDownloadPath,
@@ -465,6 +466,18 @@ Commands
   attachments <id>             List attachment metadata for a message
   download <id> [name-or-id]   Download attachment(s) to disk
 
+Write commands (send/delete need --yes; --dry-run previews; run <cmd> -h)
+  send                         Send a new email (or --draft)
+  reply <id> | reply-all <id>  Reply in thread
+  forward <id>                 Forward with original attachments
+  draft list|get|create|update|delete|send
+  edit <id>                    Edit a draft; --replace inserts a modified copy
+  modify <id...>               Labels, read/unread, star, archive, spam
+  trash|untrash|delete <id...> Trash / restore / permanently delete
+  batch <modify|trash|...>     Same, over ids or --query
+  thread modify|trash|untrash <thread-id>
+  labels [create|rename|color|delete]
+
 Examples
   $ gmail-api search invoice --from boss@example.com
   $ gmail-api search --subject receipt --list
@@ -475,7 +488,25 @@ Examples
 		`.trimStart(),
 		{
 			importMeta: import.meta,
-			commands: ['search', 'read', 'attachments', 'download'],
+			commands: [
+				'search',
+				'read',
+				'attachments',
+				'download',
+				'send',
+				'reply',
+				'reply-all',
+				'forward',
+				'draft',
+				'edit',
+				'modify',
+				'trash',
+				'untrash',
+				'delete',
+				'batch',
+				'thread',
+				'labels'
+			],
 			flags: {
 				...helpFlag
 			}
@@ -488,4 +519,17 @@ Examples
 	else if (cli.command === 'search') await runSearch(cli.input);
 	else if (cli.command === 'attachments') await runAttachments(cli.input);
 	else if (cli.command === 'download') await runDownload(cli.input);
+	else if (cli.command === 'send') await cmds.runSend(cli.input);
+	else if (cli.command === 'reply') await cmds.runReply(cli.input);
+	else if (cli.command === 'reply-all') await cmds.runReplyAll(cli.input);
+	else if (cli.command === 'forward') await cmds.runForward(cli.input);
+	else if (cli.command === 'draft') await cmds.runDraft(cli.input);
+	else if (cli.command === 'edit') await cmds.runEdit(cli.input);
+	else if (cli.command === 'modify') await cmds.runModify(cli.input);
+	else if (cli.command === 'trash') await cmds.runTrash(cli.input);
+	else if (cli.command === 'untrash') await cmds.runUntrash(cli.input);
+	else if (cli.command === 'delete') await cmds.runDelete(cli.input);
+	else if (cli.command === 'batch') await cmds.runBatch(cli.input);
+	else if (cli.command === 'thread') await cmds.runThread(cli.input);
+	else if (cli.command === 'labels') await cmds.runLabels(cli.input);
 }

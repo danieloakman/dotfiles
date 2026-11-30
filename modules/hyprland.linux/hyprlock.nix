@@ -73,7 +73,7 @@
       };
         }; */
         wayland.windowManager.hyprland.settings.on = [
-          (hl.onStart [ "hyprlock || hyprctl dispatch exit" ])
+          (hl.onStart [ "hyprlock || hyprctl dispatch 'hl.dsp.exit()'" ])
         ];
       };
   };
