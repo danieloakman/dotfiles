@@ -35,7 +35,18 @@ export function encodeHeaderText(value: string): string {
 	assertNoNewline('value', value);
 	// eslint-disable-next-line no-control-regex
 	if (/^[\x00-\x7f]*$/.test(value)) return value;
-	return `=?UTF-8?B?${Buffer.from(value, 'utf8').toString('base64')}?=`;
+	// Each encoded-word must be <= 75 chars: 45 bytes -> 60 base64 chars + 12 overhead.
+	const words: string[] = [];
+	let cur = '';
+	for (const ch of value) {
+		if (Buffer.byteLength(cur + ch) > 45) {
+			words.push(cur);
+			cur = '';
+		}
+		cur += ch;
+	}
+	if (cur) words.push(cur);
+	return words.map((w) => `=?UTF-8?B?${Buffer.from(w, 'utf8').toString('base64')}?=`).join(' ');
 }
 
 /** Split an address list on top-level commas (ignores commas in quotes/angle brackets). */

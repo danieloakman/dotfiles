@@ -1,4 +1,7 @@
 import { describe, expect, test as it } from 'bun:test';
+import { join } from 'node:path';
+import meow from 'meow';
+import { collectAttachments } from './email';
 import {
 	bareEmail,
 	buildMime,
@@ -13,7 +16,7 @@ import {
 	replyRecipients,
 	splitAddresses
 } from './gmail-mime';
-import { foldStdinArgs, labelDelta, parseColor } from './gmail-cmds';
+import { composeFlags, foldStdinArgs, labelDelta, parseColor } from './gmail-cmds';
 import { resolveLabelRefs } from './gmail-write';
 
 const b64url = (s: string) => Buffer.from(s).toString('base64url');
@@ -192,5 +195,89 @@ describe('cli helpers', () => {
 	it('validates colors', () => {
 		expect(parseColor('#16A766')).toBe('#16a766');
 		expect(() => parseColor('red')).toThrow();
+	});
+});
+
+const noFlags = {
+	read: false,
+	unread: false,
+	star: false,
+	unstar: false,
+	archive: false,
+	unarchive: false,
+	spam: false,
+	notSpam: false
+};
+
+describe('review fixes', () => {
+	it('splits long non-ascii subjects into <=75 char encoded-words', () => {
+		const enc = encodeHeaderText('é'.repeat(80));
+		for (const w of enc.split(' ')) expect(w.length).toBeLessThanOrEqual(75);
+		const decoded = enc
+			.split(' ')
+			.map((w) => Buffer.from(w.slice(10, -2), 'base64').toString('utf8'))
+			.join('');
+		expect(decoded).toBe('é'.repeat(80));
+	});
+	it('carries Content-ID through collectAttachments and buildMime', () => {
+		const [a] = collectAttachments({
+			filename: 'i.png',
+			mimeType: 'image/png',
+			headers: [
+				{ name: 'Content-Disposition', value: 'inline; filename="i.png"' },
+				{ name: 'Content-ID', value: '<img1@x>' }
+			],
+			body: { attachmentId: 'a1', size: 3 }
+		});
+		expect(a!.contentId).toBe('img1@x');
+		const m = buildMime({
+			to: ['a@b.com'],
+			subject: 's',
+			text: 't',
+			html: '<img src="cid:img1@x">',
+			attachments: [
+				{ filename: 'i.png', mimeType: 'image/png', data: new Uint8Array([1]), contentId: 'img1@x' }
+			]
+		});
+		expect(m).toContain('Content-ID: <img1@x>');
+		expect(m).toContain('Content-Disposition: inline');
+	});
+	it('rejects add/remove label clashes', async () => {
+		const f = { ...noFlags, archive: true, addLabel: ['INBOX'] };
+		await expect(labelDelta(f)).rejects.toThrow('Conflicting');
+	});
+	it('parses --no-quote / --no-original-attachments (meow quote=false)', () => {
+		const parse = (argv: string[]) =>
+			meow('', { importMeta: import.meta, argv, flags: composeFlags }).flags;
+		expect(parse([]).quote).toBe(true);
+		expect(parse(['--no-quote']).quote).toBe(false);
+		expect(parse([]).originalAttachments).toBe(true);
+		expect(parse(['--no-original-attachments']).originalAttachments).toBe(false);
+	});
+});
+
+describe('guards (subprocess, no API calls)', () => {
+	const run = (...args: string[]) => {
+		const r = Bun.spawnSync(['bun', join(import.meta.dir, '..', 'gmail-api.ts'), ...args], {
+			env: { ...process.env, GWS_BIN: '/nonexistent-gws' }
+		});
+		return { code: r.exitCode, err: r.stderr.toString() };
+	};
+	const cases: [string, string[]][] = [
+		['send', ['send', '-t', 'a@b.com', '-s', 's', '--body', 'x']],
+		['delete', ['delete', 'abc']],
+		['draft send', ['draft', 'send', 'r1']],
+		['draft delete', ['draft', 'delete', 'r1']],
+		['labels delete', ['labels', 'delete', 'x']],
+		['query bulk', ['trash', '-q', 'in:spam']]
+	];
+	for (const [name, args] of cases)
+		it(`${name} refuses without --yes`, () => {
+			const r = run(...args);
+			expect(r.code).toBe(1);
+			expect(r.err).toContain('without --yes');
+		});
+	it('trash rejects label flags', () => {
+		expect(run('trash', 'abc', '--archive').err).toContain('does not take label flags');
 	});
 });

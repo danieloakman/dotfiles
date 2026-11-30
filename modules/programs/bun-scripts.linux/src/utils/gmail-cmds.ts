@@ -44,9 +44,10 @@ const compose = {
 	html: { type: 'boolean', shortFlag: 'H', default: false },
 	attach: { type: 'string', shortFlag: 'a', isMultiple: true },
 	draft: { type: 'boolean', default: false },
-	noQuote: { type: 'boolean', default: false },
+	// meow parses --no-quote as quote=false
+	quote: { type: 'boolean', default: true },
 	thread: { type: 'boolean', default: false },
-	noOriginalAttachments: { type: 'boolean', default: false }
+	originalAttachments: { type: 'boolean', default: true }
 } as const;
 
 const labelFlags = {
@@ -72,9 +73,9 @@ type ComposeFlags = {
 	bodyFile?: string;
 	html: boolean;
 	attach?: string[];
-	noQuote: boolean;
+	quote: boolean;
 	thread: boolean;
-	noOriginalAttachments: boolean;
+	originalAttachments: boolean;
 };
 
 const out = (value: unknown, json: boolean, text: string) =>
@@ -163,10 +164,13 @@ async function readAttachFiles(paths: string[] = []): Promise<MimeAttachment[]> 
 	);
 }
 
-/** Total raw size guard: Gmail rejects messages over ~25 MB. */
+/** Raw bytes cap: base64 adds ~33%, Gmail rejects messages over ~25 MB. */
+const MAX_RAW_ATTACH = 17 * 1024 * 1024;
+
+/** Total raw size guard. */
 function checkSize(atts: MimeAttachment[]) {
 	const total = atts.reduce((n, a) => n + a.data.byteLength, 0);
-	if (total > 18 * 1024 * 1024)
+	if (total > MAX_RAW_ATTACH)
 		throw new Error(
 			`Attachments total ${(total / 1048576).toFixed(1)} MB; Gmail limit is ~25 MB after encoding`
 		);
@@ -291,8 +295,8 @@ async function build(kind: Kind, sourceId: string | undefined, f: ComposeFlags):
 			html = `${userBody}<br><br><div class="gmail_quote">${head.map(escapeHtml).join('<br>')}<br><br>${
 				bodies.html ?? escapeHtml(origText).replaceAll('\n', '<br>')
 			}</div>`;
-		if (!f.noOriginalAttachments)
-			attachments = [...(await api.fetchAttachments(orig, { includeInline: false })), ...extra];
+		if (f.originalAttachments)
+			attachments = [...(await api.fetchAttachments(orig, { includeInline: true })), ...extra];
 		if (f.thread) {
 			threadId = orig.threadId;
 			inReplyTo = mid || undefined;
@@ -311,7 +315,7 @@ async function build(kind: Kind, sourceId: string | undefined, f: ComposeFlags):
 		threadId = orig.threadId;
 		inReplyTo = mid || undefined;
 		references = mid ? referencesFor({ messageId: mid, references: h('references') }) : undefined;
-		if (!f.noQuote && origText.trim()) {
+		if (f.quote && origText.trim()) {
 			const lead = `On ${origDate}, ${origFrom} wrote:`;
 			const own = f.html ? plainBody({ html: userBody }) : userBody;
 			text = `${own}\n\n${lead}\n${quoteText(origText)}`;
@@ -348,13 +352,13 @@ async function deliver(
 	if (!f.draft) requireYes(f, 'send email');
 	const { mime, threadId } = await build(kind, sourceId, f);
 	const action = f.draft ? `create draft (${label})` : `SEND (${label})`;
+	const raw = buildMime(mime); // validates headers even for --dry-run
 	if (f.dryRun) {
 		const s = summarize(action, mime, threadId);
 		if (f.json) console.log(JSON.stringify({ dryRun: true, ...s }));
 		else printSummary(s);
 		return;
 	}
-	const raw = buildMime(mime);
 	if (f.draft) {
 		const d = await api.createDraft(raw, threadId);
 		out(
@@ -402,7 +406,7 @@ ${
 		reply: 'Reply to the sender in the same thread (quotes original unless --no-quote).',
 		'reply-all': 'Reply to sender + all To/Cc (minus yourself) in the same thread.',
 		forward:
-			'Forward a message with its non-inline attachments. New thread by default; --thread keeps it in the original thread (adds In-Reply-To/References).'
+			'Forward a message with its attachments (inline images included). New thread by default; --thread keeps it in the original thread (adds In-Reply-To/References).'
 	}[kind]
 }
 ${composeHelp}  --no-quote          reply: do not quote the original
@@ -419,6 +423,8 @@ Examples
 	if (!needsId && input.length) exit(`Unexpected argument "${input[0]}"; use flags`);
 	await wrap(cmd, () => deliver(kind, kind, input[0], flags));
 }
+
+export const composeFlags = compose;
 
 export const runSend = (argv: string[]) => runCompose(argv, 'new');
 export const runReply = (argv: string[]) => runCompose(argv, 'reply');
@@ -484,13 +490,14 @@ async function draftEdit(
 		inReplyTo: h('in-reply-to') || undefined,
 		references: h('references') || undefined
 	};
+	const raw = buildMime(mime);
 	if (f.dryRun) {
 		const s = summarize(`update draft ${draftId}`, mime, m.threadId);
 		if (f.json) console.log(JSON.stringify({ dryRun: true, ...s }));
 		else printSummary(s);
 		return;
 	}
-	const u = await api.updateDraft(draftId, buildMime(mime), m.threadId);
+	const u = await api.updateDraft(draftId, raw, m.threadId);
 	out(
 		{ draft: u.id, messageId: u.message?.id, threadId: u.message?.threadId },
 		f.json,
@@ -666,11 +673,11 @@ Gmail messages are IMMUTABLE. What this does:
   - Draft message id: edits the draft in place (same as "draft update").
   - Sent/received message: refuses unless --replace. --replace inserts a NEW
     modified copy (messages.insert; same thread, same labels, original Date
-    header, original non-inline attachments) and optionally trashes the
+    header, original attachments incl. inline images) and optionally trashes the
     original (--trash-original, recoverable from Trash).
   Limits: the copy is a new message (new id; not the sender's signed
   original; nothing is delivered; other recipients keep the unedited
-  mail). Inline images are not copied. Only subject/body/attachments
+  mail). Inline images are copied with their Content-ID. Only subject/body/attachments
   are edited; From/To/Cc stay as in the original unless overridden.
 ${composeHelp}
 Options
@@ -719,7 +726,7 @@ Options
 		}
 		const keep = flags.clearAttachments
 			? []
-			: await api.fetchAttachments(orig, { includeInline: false });
+			: await api.fetchAttachments(orig, { includeInline: true });
 		const attachments = [...keep, ...(await readAttachFiles(flags.attach))];
 		checkSize(attachments);
 		const mime = {
@@ -736,6 +743,7 @@ Options
 			headers: h('date') ? { Date: h('date') } : undefined
 		};
 		if (!mime.to.length && !mime.cc.length && !mime.bcc.length) mime.to = [h('from')];
+		const raw = buildMime(mime);
 		if (flags.dryRun) {
 			const s = summarize(
 				`insert modified copy of ${id}${flags.trashOriginal ? ' and trash original' : ''}`,
@@ -747,7 +755,7 @@ Options
 			return;
 		}
 		const labels = (orig.labelIds ?? []).filter((l) => l !== 'DRAFT');
-		const copy = await api.insertMime(buildMime(mime), {
+		const copy = await api.insertMime(raw, {
 			labelIds: labels,
 			threadId: orig.threadId
 		});
@@ -802,7 +810,13 @@ export async function labelDelta(f: ModFlags): Promise<{ add: string[]; remove: 
 		add.push(...api.resolveLabelRefs(f.addLabel ?? [], labels));
 		remove.push(...api.resolveLabelRefs(f.removeLabel ?? [], labels));
 	}
-	return { add: [...new Set(add)], remove: [...new Set(remove)] };
+	const addSet = new Set(add);
+	const clash = remove.filter((l) => addSet.has(l));
+	if (clash.length)
+		throw new Error(
+			`Conflicting label changes (add and remove): ${[...new Set(clash)].join(', ')}`
+		);
+	return { add: [...addSet], remove: [...new Set(remove)] };
 }
 
 const modHelp = `
@@ -850,10 +864,19 @@ async function applyToIds(
 		if (ids.length === 1) await api.modifyMessage(ids[0]!, delta.add, delta.remove);
 		else await api.batchModify(ids, delta.add, delta.remove);
 	} else {
-		for (const id of ids) {
-			if (action === 'trash') await api.trashMessage(id);
-			else if (action === 'untrash') await api.untrashMessage(id);
-			else await api.deleteMessage(id);
+		let done = 0;
+		try {
+			for (const id of ids) {
+				if (action === 'trash') await api.trashMessage(id);
+				else if (action === 'untrash') await api.untrashMessage(id);
+				else await api.deleteMessage(id);
+				done++;
+			}
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			throw new Error(
+				`${msg} (${done} of ${ids.length} already ${action}${action === 'delete' ? 'd' : 'ed'}; stopped at ${ids[done]})`
+			);
 		}
 	}
 	const past = { modify: 'modified', trash: 'trashed', untrash: 'untrashed', delete: 'deleted' }[
@@ -904,6 +927,14 @@ Options
 		}
 	);
 	if (flags.help) showHelp(0);
+	if (action !== 'modify') {
+		const used = Object.keys(labelFlags).filter((k) => {
+			const v = (flags as Record<string, unknown>)[k];
+			return Array.isArray(v) ? v.length > 0 : Boolean(v);
+		});
+		if (used.length)
+			exit(`${action} does not take label flags (--${used.join(', --')}); use "modify"`);
+	}
 	await wrap(action, async () => {
 		if (permanent) requireYes(flags, 'permanently delete');
 		let ids = idsFromInput(input);
@@ -1034,10 +1065,13 @@ Options
 				throw new Error(`"${ref}" is a system label; cannot change it`);
 			return l;
 		};
-		const color =
-			flags.bg || flags.text
-				? { backgroundColor: parseColor(flags.bg ?? ''), textColor: parseColor(flags.text ?? '') }
-				: undefined;
+		const getColor = () => {
+			if (!flags.bg && !flags.text) return undefined;
+			if (!flags.bg || !flags.text) throw new Error('Pass both --bg and --text');
+			return { backgroundColor: parseColor(flags.bg), textColor: parseColor(flags.text) };
+		};
+		if ((flags.bg || flags.text) && sub !== 'create' && sub !== 'color')
+			exit('--bg/--text only apply to "labels create" and "labels color"');
 		if (!sub) {
 			const labels = (await api.listLabels()).filter((l) => flags.all || l.type !== 'system');
 			if (flags.json)
@@ -1055,8 +1089,8 @@ Options
 		} else if (sub === 'create') {
 			const name = rest.join(' ').trim();
 			if (!name) exit('Provide a label name');
-			if (flags.dryRun) return dry(`create label "${name}"`, { create: name, color });
-			const l = await api.createLabel(name, color);
+			if (flags.dryRun) return dry(`create label "${name}"`, { create: name, color: getColor() });
+			const l = await api.createLabel(name, getColor());
 			out({ id: l.id, name: l.name }, flags.json, `Created ${l.id} ${l.name}`);
 		} else if (sub === 'rename') {
 			const name = rest.slice(1).join(' ').trim();
@@ -1069,6 +1103,7 @@ Options
 		} else if (sub === 'color') {
 			if (!rest[0] || rest.length > 1)
 				exit('Usage: labels color "<label>" --bg #rrggbb --text #rrggbb');
+			const color = getColor();
 			if (!color) exit('Provide --bg and --text');
 			const cur = await resolveOne(rest[0]);
 			if (flags.dryRun) return dry(`recolor "${cur.name}"`, { id: cur.id, color });

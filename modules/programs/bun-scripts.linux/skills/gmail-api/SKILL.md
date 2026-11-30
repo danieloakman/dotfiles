@@ -79,7 +79,7 @@ gmail-api download 1a13e1eda3357799 statement.pdf -o ./statement.pdf
 
 ## Write commands
 
-All write commands accept `-h`, `-j` (compact JSON), `--dry-run` / `-n` (no API write; prints what would happen). Sending (`send`, `reply`, `reply-all`, `forward`, `draft send`) and permanent `delete` need `--yes` (`-y`); the guard is skipped only with `--dry-run`. Bulk `--query` mode also needs `--yes`. Only pass `--yes` after the user explicitly approved that exact action.
+All write commands accept `-h`, `-j` (compact JSON), `--dry-run` / `-n` (no API write; prints what would happen). Sending (`send`, `reply`, `reply-all`, `forward`, `draft send`), `draft delete`, `labels delete` and permanent `delete` need `--yes` (`-y`); the guard is skipped only with `--dry-run`. Bulk `--query` mode also needs `--yes`. Only pass `--yes` after the user explicitly approved that exact action.
 
 ### Compose: send / reply / reply-all / forward
 
@@ -96,7 +96,7 @@ gmail-api forward <id> -t a@b.com --body "FYI" --thread --yes # keep in original
 - `--to`, `--cc`, `--bcc`, `--attach` repeat or comma-separate. `--html` makes `--body` HTML (plain alternative auto-added). `--from` picks a send-as alias.
 - Reply recipients: Reply-To else From; reply-all adds To/Cc minus you. `--to`/`--cc` override. Subject gets `Re:`/`Fwd:` unless `-s`.
 - Forward starts a new thread (Gmail behaviour) unless `--thread`.
-- Attachments are base64 inline in the message: keep the total under ~18 MB (Gmail cap ~25 MB).
+- Attachments are base64 inline in the message: keep the raw total under ~17 MB (base64 adds ~33%; Gmail cap ~25 MB).
 - Output: `{ sent: true, id, threadId }` or, with `--draft`, `{ draft, messageId, threadId }`.
 
 ### Drafts
@@ -116,7 +116,7 @@ Draft ids (`r123...`) differ from message ids. `update` changes only the fields 
 
 Gmail messages cannot be edited. `gmail-api edit <id> [compose flags]`:
 - id is a **draft's message id** → updates the draft in place.
-- id is a **sent/received message** → errors unless `--replace`. `--replace` inserts a **new modified copy** (same thread and labels, original `Date`, original non-inline attachments) with the new subject/body/to/cc, and `--trash-original` moves the original to Trash. Nothing is delivered; recipients still have the original; the copy has a new id; inline images are not carried over.
+- id is a **sent/received message** → errors unless `--replace`. `--replace` inserts a **new modified copy** (same thread and labels, original `Date`, original attachments incl. inline images) with the new subject/body/to/cc, and `--trash-original` moves the original to Trash. Nothing is delivered; recipients still have the original; the copy has a new id; inline images are copied with their Content-ID so `cid:` references keep working.
 
 ### Modify, trash, delete, batch
 
@@ -130,7 +130,7 @@ gmail-api batch trash -q "label:zz-temp" --yes          # batch <modify|trash|un
 gmail-api thread modify <thread-id> --archive | thread trash <thread-id> | thread untrash <thread-id>
 ```
 
-Labels accept a name (case-insensitive) or id; system labels (`INBOX`, `STARRED`, `UNREAD`, ...) work by name. Multiple ids use one `batchModify` call. `--query` resolves up to `--max` (default 100) ids first; always `--dry-run` first.
+Labels accept a name (case-insensitive) or id; system labels (`INBOX`, `STARRED`, `UNREAD`, ...) work by name. Multiple ids use one `batchModify` call. `trash`/`untrash`/`delete` reject label flags. `trash`/`untrash`/`delete` over many ids run one by one: a failure reports how many were done before it. `--query` resolves up to `--max` (default 100) ids first; always `--dry-run` first.
 
 ### Labels
 

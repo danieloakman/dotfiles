@@ -219,7 +219,12 @@ export async function fetchAttachments(
 			],
 			z.object({ data: z.string() })
 		);
-		out.push({ filename: a.filename, mimeType: a.mimeType, data: decodeGmailBase64(data.data) });
+		out.push({
+			filename: a.filename,
+			mimeType: a.mimeType,
+			data: decodeGmailBase64(data.data),
+			contentId: a.contentId
+		});
 	}
 	return out;
 }
@@ -310,8 +315,29 @@ export const sendDraft = (id: string) =>
 
 /** Draft id for a message id (drafts have separate ids); undefined if not a draft. */
 export async function draftIdForMessage(messageId: string): Promise<string | undefined> {
-	const drafts = await listDrafts(500);
-	return drafts.find((d) => d.messageId === messageId)?.id;
+	let pageToken: string | undefined;
+	do {
+		const page = await gwsJson(
+			[
+				'gmail',
+				'users',
+				'drafts',
+				'list',
+				'--params',
+				p({ maxResults: 100, ...(pageToken && { pageToken }) })
+			],
+			z.object({
+				drafts: z
+					.array(z.object({ id: z.string(), message: z.object({ id: z.string() }).optional() }))
+					.optional(),
+				nextPageToken: z.string().optional()
+			})
+		);
+		const hit = page.drafts?.find((d) => d.message?.id === messageId);
+		if (hit) return hit.id;
+		pageToken = page.nextPageToken;
+	} while (pageToken);
+	return undefined;
 }
 
 // ---------- threads ----------
