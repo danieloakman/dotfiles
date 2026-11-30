@@ -17,12 +17,12 @@ description: >-
 - Notes are truncated at 4k chars (`truncated: true`); use `-F` only when you must read the rest.
 - `delete`, `clear-completed`, `lists delete` need `--yes`. Only pass it after the user explicitly asked for that deletion.
 - Never guess task ids; take them from `list` / `search` output.
-- Dates are date only (the API drops time). Relative dates (`today`, `tomorrow`, `+Nd`) use `--tz <IANA>`, else the `TZ` env var, else the system zone. Invalid names error.
+- Dates are date only (the API drops time). Relative dates (`today`, `tomorrow`, `+Nd`) use `--tz <IANA>`, else the `TZ` env var, else the system zone. An invalid `--tz` errors; an invalid `TZ` env value falls back to the system zone.
 - For anything not covered here (e.g. raw API fields, assigned tasks) load the **gws** skill.
 
 ## Lists
 
-`<list>` / `--list` / `-l` accepts a list id or a case-insensitive title (exact, then substring). Ambiguous titles error with candidates. Default `@default`.
+`<list>` / `--list` / `-l` accepts a list id or a case-insensitive title (exact, then substring). Ambiguous titles error with candidates. Default `@default`. `lists rename` / `lists delete` require an exact id or full title (no substring, no `@default`).
 
 ```bash
 gtasks-api lists -j
@@ -44,7 +44,7 @@ gtasks-api search rent -j                  # title + notes, open only
 gtasks-api search rent --all-lists --all -j
 ```
 
-Output: `{ tasks: [{ id, title, status: open|done, due?, notes?, truncated?, list?, sub? }], more? }`. `more: true` means `--max` (default 50) cut the result. Without `-j`: one line per task, `[ ] id due title`, subtasks indented.
+Output: `{ tasks: [{ id, title, status: open|done, due?, notes?, truncated?, parent?, list?, sub? }], more? }`. `more: true` means `--max` (default 50) cut the result. Without `-j`: one line per task, `[ ] id due title`, subtasks indented, ` (list)` suffix with `--all-lists`. `parent` appears only when the parent is not in the result set.
 
 ## Write
 
@@ -52,7 +52,7 @@ Output: `{ tasks: [{ id, title, status: open|done, due?, notes?, truncated?, lis
 gtasks-api add "Pay rent" --due +3d -l Home --notes "ref 123" -j
 gtasks-api add "Subtask" --parent <id> -j
 gtasks-api edit <id> --title "New" --due tomorrow -j
-gtasks-api edit <id> --clear-due --clear-notes -j
+gtasks-api edit <id> --clear-due --clear-notes -j   # --clear-X with --X: the set value wins
 gtasks-api done <id> -j        # undone <id> reopens
 gtasks-api move <id> --parent <id> | --after <id> | --to-list Home -j
 gtasks-api delete <id> --yes

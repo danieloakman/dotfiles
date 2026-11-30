@@ -47,15 +47,21 @@ export type OutTask = {
 
 // ---------- dates (configurable tz; API stores date only) ----------
 
-/** Set the tz for relative dates: --tz flag, else TZ env, else system zone. Exits if invalid. */
+/** Set the tz for relative dates: --tz flag (exits if invalid), else TZ env if valid IANA, else system zone. */
 export function useTz(flag?: string): void {
-	const name = flag?.trim() || process.env.TZ?.trim() || SYSTEM_TZ;
-	try {
-		new Intl.DateTimeFormat('en-CA', { timeZone: name });
-	} catch {
-		exit(`Invalid timezone "${name}" (use an IANA name, e.g. Australia/Sydney)`);
-	}
-	tz = name;
+	const valid = (n: string) => {
+		try {
+			new Intl.DateTimeFormat('en-CA', { timeZone: n });
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	const f = flag?.trim();
+	if (f && !valid(f)) exit(`Invalid timezone "${f}" (use an IANA name, e.g. Australia/Sydney)`);
+	// Env TZ may be POSIX-style (not IANA); fall back to the system zone instead of failing.
+	const env = process.env.TZ?.trim();
+	tz = f || (env && valid(env) ? env : SYSTEM_TZ);
 }
 
 function todayInTz(now = new Date()): string {
@@ -111,16 +117,21 @@ async function fetchLists(): Promise<ApiList[]> {
 	return out;
 }
 
-/** Resolve id or (case-insensitive) title to a list id. Default `@default`. */
-export async function resolveList(ref: string | undefined): Promise<string> {
-	const r = (ref ?? '').trim() || '@default';
-	if (r === '@default') return r;
+/** Resolve id or (case-insensitive) title to a list id. Default `@default`. `exact`: id or full title only (destructive ops). */
+export async function resolveList(
+	ref: string | undefined,
+	{ exact = false } = {}
+): Promise<string> {
+	const r = (ref ?? '').trim() || (exact ? '' : '@default');
+	if (!r) throw new Error('Provide a list id or exact title');
+	if (r === '@default' && !exact) return r;
 	const lists = await fetchLists();
 	const byId = lists.find((l) => l.id === r);
 	if (byId) return byId.id;
 	const lower = r.toLowerCase();
 	let matches = lists.filter((l) => (l.title ?? '').toLowerCase() === lower);
-	if (!matches.length) matches = lists.filter((l) => (l.title ?? '').toLowerCase().includes(lower));
+	if (!matches.length && !exact)
+		matches = lists.filter((l) => (l.title ?? '').toLowerCase().includes(lower));
 	if (matches.length === 1) return matches[0]!.id;
 	if (!matches.length) {
 		throw new Error(`No list matching "${r}". Lists: ${lists.map((l) => l.title).join(', ')}`);
@@ -136,6 +147,16 @@ async function fetchTasks(list: string, opts: ListOpts, cap: number): Promise<Ap
 	const out: ApiTask[] = [];
 	let pageToken: string | undefined;
 	const showCompleted = opts.completed;
+	const keep = (t: ApiTask) => {
+		const done = t.status === 'completed';
+		if (done && !opts.completed) return false;
+		if (!done && !opts.open) return false;
+		const due = t.due?.slice(0, 10);
+		// Date-only compare: --due-before is exclusive, --due-after inclusive.
+		if (opts.dueBefore && !(due && due < opts.dueBefore)) return false;
+		if (opts.dueAfter && !(due && due >= opts.dueAfter)) return false;
+		return true;
+	};
 	do {
 		const page = await gwsJson(
 			[
@@ -155,19 +176,11 @@ async function fetchTasks(list: string, opts: ListOpts, cap: number): Promise<Ap
 			],
 			tasksPageSchema
 		);
-		out.push(...(page.items ?? []));
+		// Count only matching tasks toward cap (showCompleted also returns open ones).
+		out.push(...(page.items ?? []).filter(keep));
 		pageToken = page.nextPageToken;
 	} while (pageToken && out.length < cap);
-	return out.filter((t) => {
-		const done = t.status === 'completed';
-		if (done && !opts.completed) return false;
-		if (!done && !opts.open) return false;
-		const due = t.due?.slice(0, 10);
-		// Date-only compare: --due-before is exclusive, --due-after inclusive.
-		if (opts.dueBefore && !(due && due < opts.dueBefore)) return false;
-		if (opts.dueAfter && !(due && due >= opts.dueAfter)) return false;
-		return true;
-	});
+	return out;
 }
 
 const getTask = (list: string, id: string) =>
@@ -197,8 +210,9 @@ async function clearFields(
 	fields: string[],
 	set: Record<string, unknown> = {}
 ): Promise<ApiTask> {
-	const cur: Record<string, unknown> = { ...(await getTask(list, id)), ...set };
+	const cur: Record<string, unknown> = { ...(await getTask(list, id)) };
 	for (const f of fields) delete cur[f];
+	Object.assign(cur, set);
 	return gwsJson(
 		[
 			'tasks',
@@ -367,7 +381,7 @@ Options
 		} else if (sub === 'rename') {
 			const title = rest.slice(1).join(' ').trim();
 			if (!rest[0] || !title) exit('Usage: lists rename <list> <new title>');
-			const id = await resolveList(rest[0]);
+			const id = await resolveList(rest[0], { exact: true });
 			const l = await gwsJson(
 				[
 					'tasks',
@@ -384,7 +398,7 @@ Options
 		} else if (sub === 'delete') {
 			if (!rest[0]) exit('Usage: lists delete <list> --yes');
 			requireYes(flags.yes, 'delete a list');
-			const id = await resolveList(rest.join(' '));
+			const id = await resolveList(rest.join(' '), { exact: true });
 			await gwsJson(
 				['tasks', 'tasklists', 'delete', '--params', JSON.stringify({ tasklist: id })],
 				z.unknown()
