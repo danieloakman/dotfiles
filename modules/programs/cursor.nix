@@ -142,6 +142,43 @@ in
             force = true;
           };
 
+          # Login token lives in ~/.config/cursor/auth.json (plain file, 0600).
+          # Keep the dir present and private so Orca terminals and services read it.
+          home.activation.ensureCursorAuthDir = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+            $DRY_RUN_CMD mkdir -p ${env.home}/.config/cursor
+            $DRY_RUN_CMD chmod 700 ${env.home}/.config/cursor
+          '';
+
+          # The updater rewrites the ~/.local/bin symlinks between switches.
+          # Re-point them at the Nix CLI whenever they change.
+          systemd.user.services.cursor-agent-pin = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
+            Unit = {
+              Description = "Pin ~/.local/bin cursor-agent/agent to the Nix CLI";
+              # Updater churn must not trip the start-rate limit.
+              StartLimitIntervalSec = 0;
+            };
+            # Also repair at login, not only on path changes.
+            Install.WantedBy = [ "default.target" ];
+            Service = {
+              Type = "oneshot";
+              ExecStart = "${pkgs.writeShellScript "cursor-agent-pin" ''
+                for n in agent cursor-agent; do
+                  p=${env.home}/.local/bin/$n
+                  [ "$(${pkgs.coreutils}/bin/readlink "$p" 2>/dev/null)" = "${agentBin}" ] \
+                    || ${pkgs.coreutils}/bin/ln -sfn ${agentBin} "$p"
+                done
+              ''}";
+            };
+          };
+          systemd.user.paths.cursor-agent-pin = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
+            Unit.Description = "Watch ~/.local/bin for cursor updater rewrites";
+            Path = {
+              PathChanged = "${env.home}/.local/bin";
+              Unit = "cursor-agent-pin.service";
+            };
+            Install.WantedBy = [ "default.target" ];
+          };
+
           home.activation.setCursorCliAttribution = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
             $DRY_RUN_CMD mkdir -p ${env.home}/.cursor
             cfgPath=${env.home}/.cursor/cli-config.json
