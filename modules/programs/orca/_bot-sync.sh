@@ -111,7 +111,7 @@ if [ -n "$seed" ] && [ ! -e "$state/$folder.seeded" ]; then
     tmp=$(mktemp "$dir/.MEMORY.md.nix.XXXXXX")
     cp "$f" "$tmp"
     [ -z "$(tail -c1 "$f")" ] || echo >>"$tmp"
-    while IFS= read -r line; do
+    while IFS= read -r line || [ -n "$line" ]; do
       [ -n "$line" ] || continue
       grep -qxF -- "$line" "$f" || printf '%s\n' "$line" >>"$tmp"
     done <"$seed"

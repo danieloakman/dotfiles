@@ -7,7 +7,7 @@
 # Orca's create does `mkdir ~/.orca/bots/<slug(name)>` (non-recursive) and on
 # EEXIST silently picks `<slug>-2`. So we must NEVER pre-create the folder:
 # no home.file entries here, everything is applied by activation, and only
-# once `<folder>/bot.json` exists (re-run `just switch` after creating the bot).
+# once `<folder>/bot.json` exists (re-run the host switch after creating the bot).
 #
 # Adopting a hand-made bot (Pax, Victra, lana/Sefi): the key is the FOLDER name
 # (e.g. `lana`, display name "Sefi"). Copy its current SOUL.md text into `soul`
@@ -37,10 +37,10 @@ let
         <!-- nix:end -->
       '';
       static = lib.mapAttrsToList
-        (n: t: "--static static-${n}=${pkgs.writeText "orca-bot-${name}-static-${n}" t}")
+        (n: t: "--static ${lib.escapeShellArg "static-${n}=${pkgs.writeText "orca-bot-${name}-static-${n}" t}"}")
         b.staticMemory;
       skills = lib.mapAttrsToList
-        (n: v: "--skill ${n}=${mkSkillFile name n v}")
+        (n: v: "--skill ${lib.escapeShellArg "${n}=${mkSkillFile name n v}"}")
         b.skills;
       seed = lib.optional (b.memorySeed != "")
         "--seed ${pkgs.writeText "orca-bot-${name}-seed" b.memorySeed}";
