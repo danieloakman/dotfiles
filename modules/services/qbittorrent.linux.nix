@@ -154,6 +154,8 @@ let
     Restart = "always";
     # Group-writable output so storage members (dano) can mv/delete; jellyfin reads via storage.
     UMask = "0002";
+    # PrivateUsers maps other gids (storage) to nogroup, defeating the group access.
+    PrivateUsers = lib.mkForce false;
     RestartSec = "5";
     Environment = [
       "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"

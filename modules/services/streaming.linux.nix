@@ -102,6 +102,9 @@ in
     # Read media on HDD_1 (root:storage 0770 mount point).
     users.users = lib.mkIf cfg.jellyfin.enable { jellyfin.extraGroups = [ "storage" ]; };
 
+    # PrivateUsers maps other gids (storage) to nogroup, defeating the group access.
+    systemd.services.jellyfin.serviceConfig.PrivateUsers = lib.mkIf cfg.jellyfin.enable (lib.mkForce false);
+
     services = {
       jellyfin = lib.mkIf cfg.jellyfin.enable {
         enable = true;
