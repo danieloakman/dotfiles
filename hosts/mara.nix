@@ -35,6 +35,8 @@ in
           claude.enable = true;
         };
       };
+      # Bot files apply only after the owner creates the bot (see orca/_bots.nix).
+      orca.bots.brownfam = import ../modules/programs/orca/_brownfam.nix { inherit env; };
       orca.serve = {
         enable = true;
         # Tailscale MagicDNS — clients (akatosh, phone) dial this, not localhost.

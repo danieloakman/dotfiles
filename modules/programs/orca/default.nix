@@ -70,6 +70,8 @@ let
     ++ lib.optional serve.allow-public "--allow-public";
 in
 {
+  imports = [ ./_bots.nix ];
+
   options.my.programs.orca = {
     enable = lib.mkEnableOption ''
       Orca (stablyai/orca): agent development environment. Linux installs the
