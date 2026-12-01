@@ -1,5 +1,5 @@
 # Playwright CLI for coding agents + shared agent skill.
-# https://github.com/microsoft/playwright-cli
+# https://playwright.dev
 { lib
 , pkgs
 , config
@@ -10,8 +10,7 @@ let
   cfg = config.my.programs.playwright-cli;
   playwrightCli = pkgs.callPackage ./_package.nix { };
 
-  # Upstream skill tells agents to `npm install -g`; rewrite that section so they
-  # use the Nix-provided binary and store browsers.
+  # Insert a NixOS note before "## Quick start" so agents do not try to install browsers.
   # Column-0 body: writeText would otherwise preserve Nix indentation as Python indent.
   patchSkillPy = pkgs.writeText "patch-playwright-cli-skill.py" ''
     from pathlib import Path
@@ -19,26 +18,21 @@ let
 
     path = Path(sys.argv[1])
     text = path.read_text()
-    start = text.find("## Installation\n")
-    end = text.find("\n## ", start + 1)
-    if start == -1 or end == -1:
-        raise SystemExit("playwright-cli skill: Installation section not found")
-    replacement = """## Installation
+    marker = "## Quick start\n"
+    idx = text.find(marker)
+    if idx == -1:
+        raise SystemExit("playwright-cli skill: Quick start section not found")
+    note = """## Environment (NixOS)
 
-    `playwright-cli` is already on PATH (Nix module `my.programs.playwright-cli`).
-    A Nix-managed Chromium (nixpkgs `playwright-driver`) is wired in via
+    `playwright-cli` is already on PATH (Nix module `my.programs.playwright-cli`) and uses a
+    Nix-managed Chromium that matches its Playwright version via
     `PLAYWRIGHT_MCP_EXECUTABLE_PATH`; no browser install is needed. Do **not** run
-    `npm install -g`, `npx playwright`, or `playwright-cli install-browser` (downloads
-    land outside Nix and are not found on NixOS). If a browser is missing, report it
-    instead of installing one.
-
-    ```bash
-    playwright-cli --help
-    playwright-cli open https://example.com
-    ```
+    `npm install -g`, `npx playwright`, or `playwright-cli install-browser` (downloads land
+    outside Nix and are not found on NixOS). If a browser is missing, report it instead of
+    installing one.
 
     """
-    path.write_text(text[:start] + replacement + text[end + 1 :])
+    path.write_text(text[:idx] + note + text[idx:])
   '';
 
   playwrightCliSkill = pkgs.runCommand "playwright-cli-skill"

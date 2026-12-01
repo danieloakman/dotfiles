@@ -1,69 +1,47 @@
-# Agent-oriented Playwright CLI (@playwright/cli).
-# Pinned to 0.1.19 so the vendored Playwright matches nixpkgs playwright-driver 1.63.x.
+# Playwright CLI for coding agents, built from nixpkgs `playwright-driver`.
+# playwright-core ships the CLI (lib/tools/cli-client) and its agent skill, so the CLI,
+# the skill and the browsers all come from one nixpkgs attr and cannot drift apart.
+
 { lib
-, buildNpmPackage
-, fetchFromGitHub
+, runCommand
 , makeBinaryWrapper
+, nodejs
+, jq
 , playwright-driver
-, versionCheckHook
 }:
 
-buildNpmPackage (finalAttrs: {
-  pname = "playwright-cli";
-  version = "0.1.19";
+let
+  driver = playwright-driver;
+  browsers = driver.browsers;
+in
+runCommand "playwright-cli-${driver.version}"
+{
+  nativeBuildInputs = [ makeBinaryWrapper jq ];
 
-  src = fetchFromGitHub {
-    owner = "microsoft";
-    repo = "playwright-cli";
-    tag = "v${finalAttrs.version}";
-    hash = "sha256-pbv51ybubbjoIpKg0k7lfXfZ9Z+qdZI2lRhQeI+/mFA=";
-  };
-
-  npmDepsHash = "sha256-aY3i+sc2p8iQAEpfs+j/ifeBVmMpDDmwctEqOIDmCqI=";
-
-  dontNpmBuild = true;
-
-  # Keep npm-vendored playwright: nixpkgs playwright-test does not export
-  # playwright/lib/cli/client/program that this CLI imports.
-  nativeBuildInputs = [ makeBinaryWrapper ];
-
-  postInstall = ''
-    # Ensure the agent skill tree is present even if npm packing omits it.
-    skill_dst="$out/lib/node_modules/@playwright/cli/skills/playwright-cli"
-    if [ ! -f "$skill_dst/SKILL.md" ]; then
-      mkdir -p "$(dirname "$skill_dst")"
-      cp -R ${finalAttrs.src}/skills/playwright-cli "$skill_dst"
-    fi
-  '';
-
-  postFixup = ''
-    # Vendored playwright wants a different chromium revision than nixpkgs ships,
-    # so point at the nixpkgs chromium explicitly.
-    chrome=$(echo ${playwright-driver.browsers}/chromium-*/chrome-linux*/chrome)
-    [ -x "$chrome" ] || { echo "chromium not found in playwright-driver.browsers"; exit 1; }
-    wrapProgram $out/bin/playwright-cli \
-      --set PLAYWRIGHT_BROWSERS_PATH ${playwright-driver.browsers} \
-      --set PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS true \
-      --set-default PLAYWRIGHT_MCP_BROWSER chromium \
-      --set-default PLAYWRIGHT_MCP_EXECUTABLE_PATH "$chrome"
-  '';
-
-  doInstallCheck = true;
-  nativeInstallCheckInputs = [ versionCheckHook ];
-  versionCheckProgramArg = "--version";
-
-  passthru.skill = "${finalAttrs.finalPackage}/lib/node_modules/@playwright/cli/skills/playwright-cli";
+  passthru.skill = "${driver}/lib/tools/skills/playwright-cli";
 
   meta = {
-    description = "Playwright CLI for coding-agent browser automation";
-    homepage = "https://github.com/microsoft/playwright-cli";
-    changelog = "https://github.com/microsoft/playwright-cli/releases/tag/v${finalAttrs.version}";
+    description = "Playwright CLI for coding-agent browser automation (from nixpkgs playwright-driver)";
+    homepage = "https://playwright.dev";
     license = lib.licenses.asl20;
     mainProgram = "playwright-cli";
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-      "aarch64-darwin"
-    ];
+    platforms = playwright-driver.meta.platforms;
   };
-})
+} ''
+  # Fail the build if the browsers drift from the playwright that drives them.
+  rev=$(jq -r '.browsers[] | select(.name == "chromium") | .revision' ${driver}/browsers.json)
+  chrome=$(echo ${browsers}/chromium-"$rev"/chrome-linux*/chrome)
+  if [ ! -x "$chrome" ]; then
+    echo "playwright-driver ${driver.version} wants chromium-$rev but ${browsers} lacks it" >&2
+    exit 1
+  fi
+  [ -f ${driver}/lib/tools/cli-client/cli.js ] || { echo "playwright-core has no cli-client" >&2; exit 1; }
+
+  mkdir -p $out/bin
+  makeWrapper ${nodejs}/bin/node $out/bin/playwright-cli \
+    --add-flags ${driver}/lib/tools/cli-client/cli.js \
+    --set PLAYWRIGHT_BROWSERS_PATH ${browsers} \
+    --set PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS true \
+    --set-default PLAYWRIGHT_MCP_BROWSER chromium \
+    --set-default PLAYWRIGHT_MCP_EXECUTABLE_PATH "$chrome"
+''
