@@ -135,7 +135,11 @@ export function parseDate(input: string, now = new Date()): string {
 
 /** "2026-12-02 09:30", "tomorrow 14:00", "09:30" (time only), "2026-12-02". */
 export function parseWhen(input: string, now = new Date()): { date?: string; time?: string } {
-	const tokens = input.trim().replace('T', ' ').split(/\s+/).filter(Boolean);
+	const tokens = input
+		.trim()
+		.replace(/^(\d{4}-\d{2}-\d{2})T/i, '$1 ')
+		.split(/\s+/)
+		.filter(Boolean);
 	let time: string | undefined;
 	if (tokens.length && /^\d{1,2}:\d{2}$/.test(tokens[tokens.length - 1]!)) {
 		const [h, m] = tokens.pop()!.split(':');
@@ -169,6 +173,8 @@ async function fetchCalendars(): Promise<ApiCal[]> {
 export async function resolveCal(ref: string | undefined): Promise<string> {
 	const r = (ref ?? '').trim();
 	if (!r || r.toLowerCase() === 'primary') return 'primary';
+	// Emails / group ids are used as-is (skips the calendarList lookup).
+	if (r.includes('@')) return r;
 	const cals = await fetchCalendars();
 	const byId = cals.find((c) => c.id === r);
 	if (byId) return byId.id;
@@ -515,7 +521,7 @@ Events in a range (default today + 6 days), sorted, recurring expanded.
 Options
   --cal, -c <cal>   Calendar id/title (default primary)
   --all-cals        All selected calendars (adds "cal")
-  --max, -m <n>     Max events (default 50, cap ${MAX_CAP})
+  --max, -m <n>     Max events (default 50, max ${MAX_CAP - 1})
   --json, -j        Compact JSON${rangeHelp}
 		`.trimStart(),
 		{
@@ -533,6 +539,7 @@ Options
 	useTz(flags.tz);
 	await wrap('List', async () => {
 		if (flags.allCals && flags.cal) throw new Error('--all-cals cannot be combined with --cal');
+		if (flags.max >= MAX_CAP) throw new Error(`--max must be < ${MAX_CAP}`);
 		const range = resolveRange(flags, 7);
 		const cals = await targets(flags.allCals, flags.cal);
 		const all: OutEvent[] = [];
@@ -586,6 +593,7 @@ Options
 	}
 	await wrap('Search', async () => {
 		if (flags.allCals && flags.cal) throw new Error('--all-cals cannot be combined with --cal');
+		if (flags.max >= MAX_CAP) throw new Error(`--max must be < ${MAX_CAP}`);
 		const range = resolveRange(flags, 365);
 		const cals = await targets(flags.allCals, flags.cal);
 		const all: OutEvent[] = [];
@@ -762,7 +770,8 @@ Options
   --remove-attendee <email>     Remove (repeatable)
   --reminder <min>              Replace reminders ("none" clears)
   --repeat/--count/--until/--rrule  Set recurrence (on a series master)
-  --no-notify  --tz <iana>  --json, -j
+  --notify  Email attendees of the change (default: no)
+  --tz <iana>  --json, -j
 		`.trimStart(),
 		{
 			importMeta: import.meta,
@@ -771,6 +780,7 @@ Options
 				...common,
 				...timeFlags,
 				...detailFlags,
+				notify: { type: 'boolean', default: false },
 				title: { type: 'string', default: '' },
 				clearLocation: { type: 'boolean', default: false },
 				clearDesc: { type: 'boolean', default: false },
@@ -818,7 +828,13 @@ Options
 					: /^\d{1,2}:\d{2}$/.test(flags.start.trim())
 						? `${curStart.slice(0, 10)} ${flags.start.trim()}`
 						: flags.start;
-				const base = { ...flags, start };
+				// All-day without --end keeps the current span in days.
+				let end = flags.end;
+				if (isAllDay && !end && !flags.dur && cur.start?.date && cur.end?.date) {
+					const span = Math.max(1, Math.round(minutes(cur.start, cur.end) / 1440));
+					end = addDays(parseWhen(start).date ?? cur.start.date, span - 1);
+				}
+				const base = { ...flags, start, end };
 				Object.assign(body, buildTimes({ ...base, allDay: isAllDay }, isAllDay ? 1440 : curMin));
 			}
 			if (flags.attendee?.length || flags.removeAttendee?.length) {
@@ -868,7 +884,7 @@ async function runDelete(argv: string[]) {
 	const { flags, input, showHelp } = meow(
 		`
 Usage
-  $ gcal-api delete <id> --yes [--cal <cal>] [--no-notify]
+  $ gcal-api delete <id> --yes [--cal <cal>] [--notify]
 
 On a recurring instance id, deletes that instance only.
 		`.trimStart(),
@@ -877,7 +893,7 @@ On a recurring instance id, deletes that instance only.
 			argv,
 			flags: {
 				...common,
-				notify: detailFlags.notify,
+				notify: { type: 'boolean', default: false },
 				yes: { type: 'boolean', shortFlag: 'y', default: false }
 			}
 		}
@@ -951,12 +967,18 @@ Options
 					.record(
 						z.string(),
 						z.object({
-							busy: z.array(z.object({ start: z.string(), end: z.string() })).optional()
+							busy: z.array(z.object({ start: z.string(), end: z.string() })).optional(),
+							errors: z.array(z.object({ reason: z.string().optional() })).optional()
 						})
 					)
 					.optional()
 			})
 		);
+		const bad = Object.entries(res.calendars ?? {}).filter(([, c]) => c.errors?.length);
+		if (bad.length)
+			throw new Error(
+				`Could not check: ${bad.map(([id, c]) => `${id} (${c.errors![0]!.reason ?? 'error'})`).join(', ')}`
+			);
 		const blocks = Object.values(res.calendars ?? {})
 			.flatMap((c) => c.busy ?? [])
 			.map((b) => ({ s: Date.parse(b.start), e: Date.parse(b.end) }))

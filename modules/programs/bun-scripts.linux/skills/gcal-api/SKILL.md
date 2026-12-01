@@ -16,7 +16,7 @@ description: >-
 - Start with `list --today -j` / `--week -j`. Default range is today + 6 days, 50 events. Do not use `--all-cals` unless needed.
 - Never guess event ids; take them from `list` / `search`.
 - `delete` needs `--yes`. Only pass it when the user explicitly asked for deletion.
-- Adding attendees emails them. Pass `--no-notify` unless the user wants invites sent.
+- `add`/`quick` email attendees: pass `--no-notify` unless the user wants invites sent. `edit`/`delete` notify nobody unless `--notify`.
 - Times are local (`--tz <IANA>`, else `$TZ`, else system zone). Dates: `YYYY-MM-DD`, `today`, `tomorrow`, `+Nd`, `-Nd`.
 - Non-primary calendar: `-c <id|title>` on every command (ids are per calendar).
 - Anything not covered (ACLs, settings, colors, creating calendars) -> load **gws** skill.
