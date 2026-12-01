@@ -99,6 +99,9 @@ in
       oomScoreAdjust = 350;
     };
 
+    # Read media on HDD_1 (root:storage 0770 mount point).
+    users.users.jellyfin.extraGroups = lib.mkIf cfg.jellyfin.enable [ "storage" ];
+
     services = {
       jellyfin = lib.mkIf cfg.jellyfin.enable {
         enable = true;
