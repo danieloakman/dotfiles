@@ -228,8 +228,7 @@ in
       type = lib.types.attrsOf lib.types.package;
       readOnly = true;
       description = ''
-        Packages for instances.brown-fam commands / defaultCommand
-        (expense, task, cal, default, callback).
+        Packages for instances.brown-fam slash commands (expense, task, cal).
       '';
     };
   };
