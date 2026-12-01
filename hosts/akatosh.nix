@@ -75,9 +75,6 @@ in
       superwhisper.enable = true;
       games.enable = true;
       desktop-pkgs.enable = true;
-      # ArtCraft suite (Adobe/Office clones): Photo, Light, Film, PDF, Vector, Effect,
-      # Design, Word, CAD, Grid, Sound, Deck. IDE has no Linux release yet.
-      artcraft.enable = true;
       comma.enable = true;
       ms-apps.enable = true;
       # espanso.enable = true;
