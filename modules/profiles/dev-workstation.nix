@@ -37,6 +37,11 @@ in
             programs = {
               rtk.enable = lib.mkDefault true;
               artcraft.enable = lib.mkDefault true;
+              artcraft.skills = {
+                pdfcraft.enable = lib.mkDefault true;
+                wordcraft.enable = lib.mkDefault true;
+                gridcraft.enable = lib.mkDefault true;
+              };
               clipboard.enable = lib.mkDefault true;
               hunk.enable = lib.mkDefault false;
               kitty.enable = lib.mkDefault true;
