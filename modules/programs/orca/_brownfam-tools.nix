@@ -162,17 +162,25 @@ let
   exeOf = p: lib.getExe p;
 
   # PreToolUse hook: exit 2 (blocks before permission rules, any mode) unless the
-  # call is Skill, or Bash running exactly one wrapper with plain/single-quoted args
+  # call is the brownfam-admin Skill, or Bash running exactly one wrapper with plain/single-quoted args
   # (reply: `<reply> <chat-id> <<'BFEOF'` heredoc, no early terminator line).
   guard = pkgs.writeShellApplication {
     name = "brownfam-guard";
+    excludeShellChecks = [ "SC2329" ];
     runtimeInputs = with pkgs; [ coreutils jq gnugrep ];
     text = ''
+      # Fail closed: exit 1 is non-blocking in Claude Code, so map any
+      # failure (jq, unset var, errexit) to exit 2.
+      on_exit() { local rc=$?; [ "$rc" -eq 0 ] || exit 2; }
+      trap on_exit EXIT
       input=$(cat)
       tool=$(jq -r '.tool_name // empty' <<<"$input")
       deny() { echo "brownfam: blocked ($1). Only the wrapper commands from the brownfam-admin skill are allowed." >&2; exit 2; }
       allow() { echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}'; exit 0; }
-      [ "$tool" = Skill ] && allow
+      if [ "$tool" = Skill ]; then
+        [ "$(jq -r '.tool_input.skill // empty' <<<"$input")" = brownfam-admin ] && allow
+        deny "skill"
+      fi
       [ "$tool" = Bash ] || deny "tool $tool"
       cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
       bare="[A-Za-z0-9_.,:+@%=/-]+"

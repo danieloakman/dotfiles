@@ -113,7 +113,7 @@ in
       defaultMode = "dontAsk";
       disableBypassPermissionsMode = "disable";
       allow = [
-        "Skill"
+        "Skill(brownfam-admin)"
         "Bash(${exe tools.expense}:*)"
         "Bash(${exe tools.task}:*)"
         "Bash(${exe tools.cal}:*)"
@@ -121,9 +121,17 @@ in
       ];
       deny = [ "Read" "Grep" "Glob" "Edit" "Write" "NotebookEdit" "WebFetch" "WebSearch" "Agent" "mcp__*" ];
     };
-    hooks.PreToolUse = [{
-      matcher = "*";
-      hooks = [{ type = "command"; command = exe tools.guard; }];
-    }];
+    hooks = {
+      PreToolUse = [{
+        matcher = "*";
+        hooks = [{ type = "command"; command = exe tools.guard; onFailure = "block"; }];
+      }];
+      # Skill `!`cmd`` preprocessing skips PreToolUse; the guard denies any
+      # Bash it sees there (only wrapper commands pass, none appear in skills).
+      PreSkillShellCommand = [{
+        matcher = "Bash|PowerShell";
+        hooks = [{ type = "command"; command = exe tools.guard; onFailure = "block"; }];
+      }];
+    };
   };
 }

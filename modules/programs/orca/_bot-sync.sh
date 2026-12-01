@@ -46,8 +46,9 @@ if [ -n "$soul" ]; then
     warn "SOUL.md is a symlink; skipping"
   elif [ ! -f "$f" ]; then
     warn "SOUL.md missing; skipping"
-  elif grep -qxF "$begin" "$f" && ! grep -qxF "$end" "$f"; then
-    warn "SOUL.md has a begin marker without an end marker; skipping"
+  elif grep -qxF "$begin" "$f" && ! awk -v b="$begin" -v e="$end" \
+    '$0 == b && !sb { sb = NR } $0 == e && sb && !se { se = NR } END { exit !(sb && se) }' "$f"; then
+    warn "SOUL.md has a begin marker without a later end marker; skipping"
   else
     tmp=$(mktemp "$dir/.SOUL.md.nix.XXXXXX")
     awk -v begin="$begin" -v end="$end" -v blockfile="$soul" '
