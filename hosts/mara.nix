@@ -1,4 +1,4 @@
-{ config, lib, modulesPath, env, ... }:
+{ config, lib, pkgs, modulesPath, env, ... }:
 let
   bf = config.my.services.telegram-bots.brownFamScripts;
   brownFamUsers = [
@@ -36,7 +36,11 @@ in
         };
       };
       # Bot files apply only after the owner creates the bot (see orca/_bots.nix).
-      orca.bots.brownfam = import ../modules/programs/orca/_brownfam.nix { inherit env; };
+      orca.bots.brownfam = import ../modules/programs/orca/_brownfam.nix {
+        inherit env lib pkgs;
+        exes = config.my.services.telegram-bots.brownFamExes;
+        chatIds = brownFamUsers;
+      };
       orca.serve = {
         enable = true;
         # Tailscale MagicDNS — clients (akatosh, phone) dial this, not localhost.

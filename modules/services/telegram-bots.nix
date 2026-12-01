@@ -137,19 +137,23 @@ let
   brownFamEnabled =
     lib.attrByPath [ "instances" "brown-fam" "enable" ] false cfg;
 
+  brownFamExes =
+    if env.platform == "linux" then {
+      expensesSpreadsheet = lib.getExe'
+        (pkgs.callPackage ../programs/bun-scripts.linux/_package.nix {
+          inherit bun2nix;
+        }) "expenses-spreadsheet";
+      gwsExe = lib.getExe gws.packages.${system}.default;
+      telegramBotsExe = lib.getExe cfg.package;
+      credentialsFile = "${env.home}/Sync/secrets/google/gws_credentials.json";
+    } else { };
+
   brownFamScripts =
     if env.platform == "linux" then
       pkgs.callPackage ./telegram-bots/_brown-fam.nix
-        {
-          expensesSpreadsheet = lib.getExe'
-            (pkgs.callPackage ../programs/bun-scripts.linux/_package.nix {
-              inherit bun2nix;
-            }) "expenses-spreadsheet";
-          gwsExe = lib.getExe gws.packages.${system}.default;
+        (brownFamExes // {
           cursorAgentExe = lib.getExe config.my.programs.cursor.agent.apiKeyPackage;
-          telegramBotsExe = lib.getExe cfg.package;
-          credentialsFile = "${env.home}/Sync/secrets/google/gws_credentials.json";
-        }
+        })
     else
       { };
 in
@@ -185,6 +189,12 @@ in
       '';
     };
 
+    brownFamExes = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      readOnly = true;
+      description = "Store paths of expenses-spreadsheet, gws, telegram-bots and the gws credentials file (linux).";
+    };
+
     brownFamScripts = lib.mkOption {
       type = lib.types.attrsOf lib.types.package;
       readOnly = true;
@@ -198,6 +208,7 @@ in
   config = lib.mkMerge [
     {
       my.services.telegram-bots.brownFamScripts = brownFamScripts;
+      my.services.telegram-bots.brownFamExes = brownFamExes;
     }
     (lib.mkIf (enabledInstances != { }) (env.selectPlatform {
       linux = {
