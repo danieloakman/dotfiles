@@ -18,7 +18,6 @@
 let
   cfg = config.my.programs.orca;
   enabledBots = lib.filterAttrs (_: b: b.enable) cfg.bots;
-  home = env.home;
 
   syncScript = pkgs.writeShellApplication {
     name = "orca-bot-sync";
@@ -148,7 +147,7 @@ in
 
     home-manager.users.${env.user} = { lib, ... }: {
       home.activation.syncOrcaBots = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-        export ORCA_BOTS_ROOT=${lib.escapeShellArg "${home}/.orca/bots"}
+        export ORCA_BOTS_ROOT=${lib.escapeShellArg "${env.home}/.orca/bots"}
         ${lib.concatStringsSep "\n" (lib.mapAttrsToList
           (name: b: "$DRY_RUN_CMD ${lib.getExe syncScript} ${botArgs name b} || echo \"orca.bots: ${name} sync failed\" >&2")
           enabledBots)}
