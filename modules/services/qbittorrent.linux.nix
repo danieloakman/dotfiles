@@ -152,6 +152,10 @@ let
     MemoryDenyWriteExecute = lib.mkForce false;
     ExecStartPre = [ "+${installSearchPlugins}" ];
     Restart = "always";
+    # Group-writable output so storage members (dano) can mv/delete; jellyfin reads via storage.
+    UMask = "0002";
+    # PrivateUsers maps other gids (storage) to nogroup, defeating the group access.
+    PrivateUsers = lib.mkForce false;
     RestartSec = "5";
     Environment = [
       "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
@@ -177,6 +181,9 @@ let
   # Stable IDs so host bind-mounts (downloads + profile) match the container user.
   qbittorrentUid = 981;
   qbittorrentGid = 976;
+  # Host `storage` gid (was dynamically allocated); the container needs the same gid
+  # because the ntfs3 downloads dir is bind-mounted and ownership is by numeric id.
+  storageGid = 984;
   hostStateVersion = config.system.stateVersion;
 in
 {
@@ -250,16 +257,16 @@ in
       ];
 
       users.groups.qbittorrent.gid = qbittorrentGid;
+      users.groups.storage.gid = storageGid;
       users.users.qbittorrent = {
         isSystemUser = true;
-        group = "qbittorrent";
+        group = "storage";
         uid = qbittorrentUid;
-        extraGroups = [ "storage" ];
       };
 
       systemd.tmpfiles.rules = [
-        "d ${download-dir} 0750 qbittorrent qbittorrent -"
-        "d ${incompleteDir} 0750 qbittorrent qbittorrent -"
+        "d ${download-dir} 0775 qbittorrent storage -"
+        "d ${incompleteDir} 0775 qbittorrent storage -"
         "d ${profileDir} 0750 qbittorrent qbittorrent -"
         # Create each level explicitly — tmpfiles parent dirs can end up root-owned.
         "d ${profileDir}/qBittorrent/data 0755 qbittorrent qbittorrent -"
@@ -313,6 +320,7 @@ in
         webuiPort = port;
         torrentingPort = torrenting-port;
         openFirewall = false;
+        group = "storage";
         serverConfig = {
           LegalNotice.Accepted = true;
           BitTorrent.Session = {
@@ -402,9 +410,10 @@ in
             system.stateVersion = hostStateVersion;
 
             users.groups.qbittorrent.gid = qbittorrentGid;
+            users.groups.storage.gid = storageGid;
             users.users.qbittorrent = {
               isSystemUser = true;
-              group = "qbittorrent";
+              group = "storage";
               uid = qbittorrentUid;
             };
 
@@ -466,6 +475,7 @@ in
               webuiPort = port;
               torrentingPort = torrenting-port;
               openFirewall = false;
+              group = "storage";
               serverConfig = {
                 LegalNotice.Accepted = true;
                 BitTorrent.Session = {
