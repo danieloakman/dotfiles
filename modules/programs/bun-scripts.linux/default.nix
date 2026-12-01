@@ -4,13 +4,14 @@ let
   bunScriptsPackage = pkgs.callPackage ./_package.nix { inherit bun2nix; };
   gmailApiSkill = ./skills/gmail-api;
   gtasksApiSkill = ./skills/gtasks-api;
+  gcalApiSkill = ./skills/gcal-api;
 in
 {
   options.my.programs.bun-scripts = {
     enable = lib.mkEnableOption "Enable the bun-scripts package";
 
     enable-agent-skill = lib.mkEnableOption ''
-      Install the gmail-api and gtasks-api skills for AI agents (via my.programs.agents)
+      Install the gmail-api, gtasks-api and gcal-api skills for AI agents (via my.programs.agents)
     '' // {
       default = true;
     };
@@ -36,5 +37,12 @@ in
         && config.my.programs.agents.enable
       )
       gtasksApiSkill;
+
+    my.programs.agents.skill-dirs.gcal-api = lib.mkIf
+      (
+        config.my.programs.bun-scripts.enable-agent-skill
+        && config.my.programs.agents.enable
+      )
+      gcalApiSkill;
   };
 }
