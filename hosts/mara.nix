@@ -173,7 +173,7 @@ in
           token-secret = "fam_telegram_bot_token";
           guest-mode = true;
           timezone = "Australia/Sydney";
-          chat-ids = brownFamUsers;
+          chat-ids = brownFamUsers ++ [ (-5318760817) ];
           allowed-user-ids = brownFamUsers;
           context = {
             calendarId = "primary";

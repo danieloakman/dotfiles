@@ -57,24 +57,24 @@ in
         };
         listener = [
           {
-            timeout = 270; # 4.5 minutes of idle and lower brightness
-            on-timeout = "notify-send \"Idle for 4:30 minutes\" \"About to lock the session due to inactivity\" -u critical -i emblem-important-symbolic -e | brightnessctl -s set 5%"; # Lower brightness and save previous brightness state to file
+            timeout = 570; # 9.5 minutes of idle and lower brightness
+            on-timeout = "notify-send \"Idle for 9:30 minutes\" \"About to lock the session due to inactivity\" -u critical -i emblem-important-symbolic -e | brightnessctl -s set 5%"; # Lower brightness and save previous brightness state to file
             on-resume = "brightnessctl -r"; # Restore previous brightness state
           }
           {
-            # 5 minutes of idle and put hyprlock on
-            timeout = 300;
+            # 10 minutes of idle and put hyprlock on
+            timeout = 600;
             on-timeout = "loginctl lock-session";
           }
           {
-            # 10 minutes of idle and turn screen off
-            timeout = 600;
+            # 20 minutes of idle and turn screen off
+            timeout = 1200;
             on-timeout = "hyprctl dispatch 'hl.dsp.dpms({ action = \"off\" })'";
             on-resume = "hyprctl dispatch 'hl.dsp.dpms({ action = \"on\" })'";
           }
           {
-            # 15 minutes of idle and suspend
-            timeout = 900;
+            # 30 minutes of idle and suspend
+            timeout = 1800;
             on-timeout = "systemctl suspend";
           }
         ];

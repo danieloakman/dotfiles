@@ -52,6 +52,7 @@
     "3ds-backup": "dist/3ds-backup.js",
     "agent-usage": "dist/agent-usage.js",
     "expenses-spreadsheet": "dist/expenses-spreadsheet.js",
+    "gcal-api": "dist/gcal-api.js",
     "gmail-api": "dist/gmail-api.js",
     "gtasks-api": "dist/gtasks-api.js",
     "nwt": "dist/nwt.js",

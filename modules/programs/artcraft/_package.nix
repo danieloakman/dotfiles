@@ -42,111 +42,111 @@ let
   # Bump version + both hashes together when updating an app.
   apps = {
     photocraft = {
-      version = "0.5.0";
+      version = "0.23.1";
       description = "Image editor; clean-room Photoshop reimplementation in Rust";
       homepage = "https://getartcraft.com/apps/photocraft";
       hashes = {
-        x86_64-linux = "sha256-4EQQGy2lUiiW4dgza4EIfL7L9reLdoUxX1jdTz36TOA=";
-        aarch64-linux = "sha256-OQT8nKtFsIPVhwqNT6uQs6lMO6VUemNrt79aOY2pxVI=";
+        x86_64-linux = "sha256-Q4Ou9noHzDcK0lCm7WABUgXT5sRj+vP/Sw9nuBeMz8g=";
+        aarch64-linux = "sha256-/MgcOK5ixy+p9P0ew9GDlkk7omFmJ5LWmVzDWQXOcdI=";
       };
     };
     lightcraft = {
-      version = "0.4.0";
+      version = "0.22.0";
       description = "Photo library and raw developer; clean-room Lightroom reimplementation in Rust";
       homepage = "https://getartcraft.com/apps/lightcraft";
       hashes = {
-        x86_64-linux = "sha256-wsdXgLzwWKIcSjEc5X20flnwrC9t1wRYM3aa4QA7VyM=";
-        aarch64-linux = "sha256-adhCWwswyXOizAcrJc+QMQgcFEvEPlK3zqci656KgQA=";
+        x86_64-linux = "sha256-EDsxeAR752jSn4hhYwhgSjR0wwVXW9QvkiEDk58VJGw=";
+        aarch64-linux = "sha256-Qahx8E8nTrBsIV+RrwHvyTtiRrA89432vVYX1zUlA2g=";
       };
     };
     filmcraft = {
-      version = "0.4.0";
+      version = "0.21.0";
       description = "Video editor; clean-room Premiere Pro reimplementation in Rust";
       homepage = "https://getartcraft.com/apps/filmcraft";
       hashes = {
-        x86_64-linux = "sha256-hBeQ/2ZJ8NSdqkqK3hyxjZSOXKQ9AHcQRmY+BsjYzoM=";
-        aarch64-linux = "sha256-P7/JtJoCv6imumvX8YQXc7Ymoq3wkY9eYWQpnT8S8UQ=";
+        x86_64-linux = "sha256-QCP4yGTuK/m2YxnNW25xnmbF9JuJJyCueL9iJTr4050=";
+        aarch64-linux = "sha256-TsrJXPaRYrzx1uG0dC/5cXVCVaK06td1TqwiKN8g2n4=";
       };
     };
     pdfcraft = {
-      version = "0.4.0";
+      version = "0.23.0";
       description = "PDF viewer and editor; clean-room Acrobat reimplementation in Rust";
       homepage = "https://getartcraft.com/apps/pdfcraft";
       hashes = {
-        x86_64-linux = "sha256-SHmzzbTRJhlFrwOxxfAPPoaNBehOd5EZYMrFBaoWwds=";
-        aarch64-linux = "sha256-CLL/bFOK2zzAioiBSjzObu4Jy5jJr5NMOTpRMaMVWQ4=";
+        x86_64-linux = "sha256-Tt49vJZct8elE5KoOM7wVR8XN7HYpLkY5tG72IN05Lw=";
+        aarch64-linux = "sha256-6LbEj+nSZR21qjF9cykgZ7TwXuxOImF3PoFOLKWTq+Y=";
       };
     };
     vectorcraft = {
-      version = "0.7.0";
+      version = "0.25.1";
       description = "Vector graphics; clean-room Illustrator reimplementation in Rust";
       homepage = "https://getartcraft.com/apps/vectorcraft";
       hashes = {
-        x86_64-linux = "sha256-1rDuV+G9vTd7RMhSToVprStN/0a3kvwQsO2/jXQpKs0=";
-        aarch64-linux = "sha256-JfVfZOnoRFqrfnNEDeS+J5T3+u4s1yn4ydZrxzF3FSU=";
+        x86_64-linux = "sha256-y2SHE4Kak7ogUhEGA9npbx9hBBw54hxVXjwYtg7+LfQ=";
+        aarch64-linux = "sha256-GPXWUz+hQbwY66abcAWpym41NeFPFEab1CcTF9GBQAA=";
       };
     };
     effectcraft = {
-      version = "0.6.0";
+      version = "0.26.0";
       description = "Motion graphics and VFX; clean-room After Effects reimplementation in Rust";
       homepage = "https://getartcraft.com/apps/effectcraft";
       hashes = {
-        x86_64-linux = "sha256-cYEHGZAzeM2rMqH+Mo8jyHTTjNPYM6uxnGJj3SutIYw=";
-        aarch64-linux = "sha256-d8xXa5sce2Q26ZfySoxQsFeD9svlc6rqoOx+EFh3RY4=";
+        x86_64-linux = "sha256-0XYDXv1auwqLVeOHUEqpz3HQC0+9Vi0g9o+t9v7HN1c=";
+        aarch64-linux = "sha256-SpHPKKs5MXPl/uZdt9g7NcoL96wvqdEpQhdgPRKXP84=";
       };
     };
     designcraft = {
-      version = "0.4.0";
+      version = "0.22.0";
       description = "Page layout and publishing; clean-room InDesign reimplementation in Rust";
       homepage = "https://getartcraft.com/apps/designcraft";
       hashes = {
-        x86_64-linux = "sha256-TAtowNxiCB5FW/jWDdVPAi/xYkNZ1eENBsorGNc9S7M=";
-        aarch64-linux = "sha256-G1uQVpWa2lKQqizarYUHSMn58JocO0E2kIurmWsrtFw=";
+        x86_64-linux = "sha256-zvOVbLvU3xCHvIRSAOWeXEeGZqQLGCnUuWWS4Af9m6Y=";
+        aarch64-linux = "sha256-pWDUGX4VPbzMwu1prESNt/VKL2Faox7wrkpbLOmwOgQ=";
       };
     };
     wordcraft = {
-      version = "0.3.0";
+      version = "0.19.1";
       description = "Word processor; clean-room Microsoft Word reimplementation in Rust";
       homepage = "https://getartcraft.com/apps/wordcraft";
       hashes = {
-        x86_64-linux = "sha256-wLOkthr+DoiRsThvc9yUrfUo2NhzYPP7cal7oDOBrsI=";
-        aarch64-linux = "sha256-w72WTnPnzSxVap0OugSs1BrvrI28457HIjNgp9H7zTY=";
+        x86_64-linux = "sha256-7I2MwrkgSsA9E4DOyRDe/fLohQ2T6bh9YYTq/vYZaLQ=";
+        aarch64-linux = "sha256-Y9iy4CDSQQALVls4bNBbuiLQuXxIS18RwJzGMeUXSco=";
       };
     };
     cadcraft = {
-      version = "0.3.0";
+      version = "0.21.0";
       description = "CAD drafting; clean-room AutoCAD-style app in Rust";
       homepage = "https://getartcraft.com/apps/cadcraft";
       hashes = {
-        x86_64-linux = "sha256-QjmwVFwABsE/ZBn+m8IEYtcnCWkSzzyx6yUjk0ECvXg=";
-        aarch64-linux = "sha256-7hTByZ4JK0b27+foCdSp6kGnekNtId3S81rj8VQpNWM=";
+        x86_64-linux = "sha256-tjan5+WkF/PzQlFnATuEipgpuWHyE3JgNlSlUjUk3/Q=";
+        aarch64-linux = "sha256-ML70FXUAQEg4OqoMQQCarcJBPcNK6BbSiCYtX7OlFfc=";
       };
     };
     gridcraft = {
-      version = "0.3.0";
+      version = "0.20.0";
       description = "Spreadsheet; clean-room Excel-style app in Rust";
       homepage = "https://getartcraft.com/apps/gridcraft";
       hashes = {
-        x86_64-linux = "sha256-5RWuiK4kgKBKS10klUDugqxSHQvouGu8qPVlR7yBVP8=";
-        aarch64-linux = "sha256-wgDPavK12pkjnxDoNqbnrZxNxMUMpEmDcA0dlgv1Dis=";
+        x86_64-linux = "sha256-yZC7gRaNUDgqxRlLCcuT20zTeiHM1RfBkPVVf1cjMWU=";
+        aarch64-linux = "sha256-NK/ajRFSIYXRPFTiyp1tfSjVS+XB4YlKuQ/ZKMNrz1M=";
       };
     };
     soundcraft = {
-      version = "0.3.0";
+      version = "0.21.0";
       description = "Audio workstation; clean-room Pro Tools reimplementation in Rust";
       homepage = "https://getartcraft.com/apps/soundcraft";
       hashes = {
-        x86_64-linux = "sha256-MdSj5O/oiqRykbK1qoXkVnn9c5iOuVEBXdsk6yu6kyI=";
-        aarch64-linux = "sha256-pNi9qrfxM0OEPIwvpI8jiVQ/+nToc1i7mpsVWWBeZgs=";
+        x86_64-linux = "sha256-hlwAQwX4cE/FVouUoo229s5cKAmgo840oC9iwH/az5g=";
+        aarch64-linux = "sha256-gpWczIEt63joQdNiBH8YzWcxilSzmEx662ZQjlK2qeU=";
       };
     };
     deckcraft = {
-      version = "0.3.0";
+      version = "0.20.0";
       description = "Presentations; clean-room PowerPoint reimplementation in Rust";
       homepage = "https://getartcraft.com/apps/deckcraft";
       hashes = {
-        x86_64-linux = "sha256-F51s5HQBujfCM8P8ChgDQSau2BrDaknE327NrKm1q38=";
-        aarch64-linux = "sha256-/h2TbH5nNxq6Lj7Yb/6bwgcgpuH/Wwo5DIIoO7lMJD8=";
+        x86_64-linux = "sha256-O6J2y5lLWYqiDfw9MqqjmgJd7qxZrquixVwSCwfZIMg=";
+        aarch64-linux = "sha256-8KZslkkEhNmc3NHCB57jeFUeRRcfEuHlS+s7g4e4/qQ=";
       };
     };
   };
