@@ -12,7 +12,7 @@
 
 let
   driver = playwright-driver;
-  browsers = driver.browsers;
+  inherit (driver) browsers;
 in
 runCommand "playwright-cli-${driver.version}"
 {
