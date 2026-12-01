@@ -22,7 +22,12 @@ export async function gwsJson<S extends ZodType>(
 		new Response(proc.stderr).text(),
 		proc.exited
 	]);
-	const data: unknown = JSON.parse(stdout || '{}');
+	let data: unknown;
+	try {
+		data = JSON.parse(stdout || '{}');
+	} catch {
+		throw new Error(stderr.trim() || `gws ${args.join(' ')} returned non-JSON (${exitCode})`);
+	}
 	const apiError = gwsErrorSchema.safeParse(data);
 	if (exitCode !== 0 || apiError.success) {
 		const message = apiError.success ? apiError.data.error.message : stderr.trim();

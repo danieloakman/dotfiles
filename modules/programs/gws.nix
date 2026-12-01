@@ -55,7 +55,7 @@ let
     {
       echo '---'
       echo 'name: gws'
-      echo 'description: "Google Workspace gateway (Drive, Calendar, Docs, Sheets, Chat, Meet, Forms, Tasks, Slides, Apps Script, Classroom, Keep, People, Admin; Gmail filters/watch). For Gmail search/read/attachments/send/reply/drafts/labels prefer the gmail-api skill. Load this skill first to access the indexed sub-skills."'
+      echo 'description: "Google Workspace gateway (Drive, Calendar, Docs, Sheets, Chat, Meet, Forms, Tasks, Slides, Apps Script, Classroom, Keep, People, Admin; Gmail filters/watch). For Gmail search/read/attachments/send/reply/drafts/labels prefer the gmail-api skill. For Calendar events prefer the gcal-api skill. Load this skill first to access the indexed sub-skills."'
       echo '---'
       echo ""
       echo '# Google Workspace skills'
@@ -65,6 +65,8 @@ let
       echo '**Gmail search / read / attachments / send / reply / forward / drafts / labels / modify:** prefer the `gmail-api` skill (`gmail-api search -j`, `gmail-api read <id> -j`, `gmail-api attachments <id> -j`, `gmail-api download <id> <file>`) over `gws-gmail-triage` / `gws-gmail-read` / raw attachment gets.'
       echo ""
       echo '**Tasks:** prefer the `gtasks-api` skill (`gtasks-api list -j`, `search`, `add`, `done`, ...) over `gws-tasks`; use gws only for operations it does not cover.'
+      echo ""
+      echo '**Calendar events:** prefer the `gcal-api` skill (`gcal-api list --today -j`, `search`, `get`, `add`, `edit`, `delete`, `free`) over `gws-calendar` / `gws-calendar-agenda` / `gws-calendar-insert`; use gws only for operations it does not cover.'
       echo ""
       echo '## Index'
       echo ""
@@ -78,6 +80,9 @@ let
               ;;
             gws-tasks)
               echo "- **$name** — $desc *(prefer gtasks-api)*"
+              ;;
+            gws-calendar|gws-calendar-agenda|gws-calendar-insert)
+              echo "- **$name** — $desc *(prefer gcal-api)*"
               ;;
             *)
               echo "- **$name** — $desc"
