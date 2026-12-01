@@ -26,8 +26,11 @@ let
     replacement = """## Installation
 
     `playwright-cli` is already on PATH (Nix module `my.programs.playwright-cli`).
-    Browsers come from nixpkgs `playwright-driver` — do **not** run `npm install -g`,
-    `npx playwright`, or `playwright-cli install-browser`.
+    A Nix-managed Chromium (nixpkgs `playwright-driver`) is wired in via
+    `PLAYWRIGHT_MCP_EXECUTABLE_PATH`; no browser install is needed. Do **not** run
+    `npm install -g`, `npx playwright`, or `playwright-cli install-browser` (downloads
+    land outside Nix and are not found on NixOS). If a browser is missing, report it
+    instead of installing one.
 
     ```bash
     playwright-cli --help

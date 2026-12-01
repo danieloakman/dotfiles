@@ -37,10 +37,15 @@ buildNpmPackage (finalAttrs: {
   '';
 
   postFixup = ''
+    # Vendored playwright wants a different chromium revision than nixpkgs ships,
+    # so point at the nixpkgs chromium explicitly.
+    chrome=$(echo ${playwright-driver.browsers}/chromium-*/chrome-linux*/chrome)
+    [ -x "$chrome" ] || { echo "chromium not found in playwright-driver.browsers"; exit 1; }
     wrapProgram $out/bin/playwright-cli \
       --set PLAYWRIGHT_BROWSERS_PATH ${playwright-driver.browsers} \
       --set PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS true \
-      --set-default PLAYWRIGHT_MCP_BROWSER chromium
+      --set-default PLAYWRIGHT_MCP_BROWSER chromium \
+      --set-default PLAYWRIGHT_MCP_EXECUTABLE_PATH "$chrome"
   '';
 
   doInstallCheck = true;
