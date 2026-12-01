@@ -63,7 +63,7 @@ export type OutEvent = {
 	repeat?: string[];
 };
 
-const LIST_FIELDS = 'items(id,summary,location,status,start,end,recurringEventId),nextPageToken';
+const LIST_FIELDS = 'items(id,summary,location,status,start,end,recurringEventId)';
 const GET_FIELDS =
 	'id,summary,description,location,status,start,end,recurringEventId,recurrence,hangoutLink,attendees(email,responseStatus,self)';
 
@@ -395,7 +395,7 @@ const minutes = (a: { dateTime?: string; date?: string } | undefined, b: typeof 
 	return Math.round((ms(b) - ms(a)) / 60_000);
 };
 
-type TimeFlags = { start: string; end: string; dur: number; allDay: boolean };
+type TimeFlags = { start: string; end: string; dur?: number; allDay: boolean };
 
 /** Build start/end API fields; `fallbackMin` = duration when neither --end nor --dur given. */
 export function buildTimes(
@@ -405,9 +405,17 @@ export function buildTimes(
 ): { start: object; end: object } {
 	const s = f.start ? parseWhen(f.start, now) : {};
 	const date = s.date ?? todayInTz(now);
+	if (f.dur !== undefined && !(f.dur > 0))
+		throw new Error('--dur must be a positive number of minutes');
 	if (f.allDay) {
+		if (f.dur !== undefined)
+			throw new Error('--dur does not apply to all-day events (use --end <last-date>)');
 		const endDate = f.end ? (parseWhen(f.end, now).date ?? date) : date;
-		return { start: { date }, end: { date: addDays(endDate, 1) } };
+		if (endDate < date) throw new Error('--end is before --start');
+		return {
+			start: { date },
+			end: { date: addDays(endDate, 1) }
+		};
 	}
 	if (!s.time) throw new Error('Timed event needs --start "<date> HH:MM" (or pass --all-day)');
 	let endDate: string;
@@ -417,11 +425,13 @@ export function buildTimes(
 		endDate = e.date ?? date;
 		endTime = e.time ?? s.time;
 	} else {
-		const instant = Date.parse(zonedToIso(date, s.time)) + (f.dur || fallbackMin) * 60_000;
+		const instant = Date.parse(zonedToIso(date, s.time)) + (f.dur ?? fallbackMin) * 60_000;
 		const p = partsInTz(new Date(instant));
 		endDate = p.date;
 		endTime = p.time;
 	}
+	if (Date.parse(zonedToIso(endDate, endTime)) <= Date.parse(zonedToIso(date, s.time)))
+		throw new Error('--end must be after --start');
 	const wall = (d: string, t: string) => ({ dateTime: `${d}T${t}:00`, timeZone: tz });
 	return { start: wall(date, s.time), end: wall(endDate, endTime) };
 }
@@ -429,7 +439,7 @@ export function buildTimes(
 const timeFlags = {
 	start: { type: 'string', default: '' },
 	end: { type: 'string', default: '' },
-	dur: { type: 'number', default: 0 },
+	dur: { type: 'number' },
 	allDay: { type: 'boolean', default: false }
 } as const;
 
@@ -461,13 +471,25 @@ function reminderBody(list: readonly string[] | undefined) {
 
 const FREQ = ['daily', 'weekly', 'monthly', 'yearly'];
 
-export function recurrenceBody(f: { repeat: string; count: number; until: string; rrule: string }) {
+export function recurrenceBody(
+	f: { repeat: string; count: number; until: string; rrule: string },
+	allDay: boolean
+) {
+	if ((f.count || f.until) && (!f.repeat || f.rrule))
+		throw new Error('--count/--until need --repeat (and cannot combine with --rrule)');
+	if (f.count && f.until) throw new Error('Pass --count or --until, not both');
 	if (f.rrule) return [f.rrule.startsWith('RRULE:') ? f.rrule : `RRULE:${f.rrule}`];
 	if (!f.repeat) return undefined;
 	if (!FREQ.includes(f.repeat)) throw new Error(`Bad --repeat "${f.repeat}" (${FREQ.join('|')})`);
 	let r = `RRULE:FREQ=${f.repeat.toUpperCase()}`;
 	if (f.count) r += `;COUNT=${f.count}`;
-	else if (f.until) r += `;UNTIL=${parseDate(f.until).replaceAll('-', '')}`;
+	else if (f.until) {
+		const d = parseDate(f.until);
+		// RFC 5545: UNTIL must be a UTC date-time for timed events, a date for all-day.
+		r += allDay
+			? `;UNTIL=${d.replaceAll('-', '')}`
+			: `;UNTIL=${zonedToIso(d, '23:59').replace(/[-:]|\.\d+/g, '')}`;
+	}
 	return [r];
 }
 
@@ -565,7 +587,7 @@ Usage
   $ gcal-api search <text...> [options]
 
 Free-text match (title, description, location, attendees).
-Default range: today + 365 days (use --from -30d etc. for the past).
+Default range: today + 365 days (past: --from -30d --to today; --from alone spans from..from+365d).
 
 Options
   --cal, -c <cal>   Calendar id/title (default primary)
@@ -678,7 +700,7 @@ Options
 		if (flags.attendee?.length) body.attendees = flags.attendee.map((email) => ({ email }));
 		const rem = reminderBody(flags.reminder);
 		if (rem) body.reminders = rem;
-		const rec = recurrenceBody(flags);
+		const rec = recurrenceBody(flags, flags.allDay);
 		if (rec) body.recurrence = rec;
 		if (flags.meet)
 			body.conferenceData = {
@@ -704,7 +726,7 @@ Options
 			],
 			eventSchema
 		);
-		printOne(toOut(e, true, undefined, true), flags.json);
+		printOne(toOut(e, false, undefined, true), flags.json);
 	});
 }
 
@@ -747,7 +769,7 @@ Parsed by Google (account tz); check the printed result.
 			],
 			eventSchema
 		);
-		printOne(toOut(e, true, undefined, true), flags.json);
+		printOne(toOut(e, false, undefined, true), flags.json);
 	});
 }
 
@@ -805,22 +827,27 @@ Options
 		else if (flags.clearDesc) body.description = '';
 		const rem = reminderBody(flags.reminder);
 		if (rem) body.reminders = rem;
-		const rec = recurrenceBody(flags);
-		if (rec) body.recurrence = rec;
-
 		const needCur =
 			flags.start ||
 			flags.end ||
-			flags.dur ||
+			flags.dur !== undefined ||
+			flags.repeat ||
+			flags.rrule ||
+			flags.count ||
+			flags.until ||
 			flags.attendee?.length ||
 			flags.removeAttendee?.length;
 		if (needCur) {
 			const cur = await getEvent(cal, id);
-			if (flags.start || flags.end || flags.dur) {
+			const rec = recurrenceBody(flags, !cur.start?.dateTime);
+			if (rec) body.recurrence = rec;
+			if (flags.start || flags.end || flags.dur !== undefined) {
 				const curMin = cur.start && cur.end ? minutes(cur.start, cur.end) : 60;
 				const timed = !!cur.start?.dateTime;
 				// Keep all-day if the event is all-day and no time given.
 				const isAllDay = flags.allDay || (!timed && !/\d:\d\d/.test(`${flags.start} ${flags.end}`));
+				if (isAllDay === timed)
+					throw new Error('Cannot convert between all-day and timed with edit; delete and re-add');
 				const curStart = partsStart(cur);
 				// Time-only --start keeps the event's current date.
 				const start = !flags.start
@@ -830,12 +857,15 @@ Options
 						: flags.start;
 				// All-day without --end keeps the current span in days.
 				let end = flags.end;
-				if (isAllDay && !end && !flags.dur && cur.start?.date && cur.end?.date) {
+				if (isAllDay && !end && cur.start?.date && cur.end?.date) {
 					const span = Math.max(1, Math.round(minutes(cur.start, cur.end) / 1440));
 					end = addDays(parseWhen(start).date ?? cur.start.date, span - 1);
 				}
 				const base = { ...flags, start, end };
-				Object.assign(body, buildTimes({ ...base, allDay: isAllDay }, isAllDay ? 1440 : curMin));
+				Object.assign(
+					body,
+					buildTimes({ ...base, allDay: isAllDay }, isAllDay ? 1440 : timed ? curMin : 60)
+				);
 			}
 			if (flags.attendee?.length || flags.removeAttendee?.length) {
 				const drop = new Set((flags.removeAttendee ?? []).map((s) => s.toLowerCase()));
@@ -867,7 +897,7 @@ Options
 			],
 			eventSchema
 		);
-		printOne(toOut(e, true, undefined, true), flags.json);
+		printOne(toOut(e, false, undefined, true), flags.json);
 	});
 }
 

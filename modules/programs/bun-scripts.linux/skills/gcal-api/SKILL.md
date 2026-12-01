@@ -27,7 +27,7 @@ description: >-
 gcal-api calendars -j
 gcal-api list --today -j                    # --tomorrow | --week | --from D --to D | -d N
 gcal-api list --week --all-cals -j          # adds "cal" per event
-gcal-api search dentist -j                  # next 365d; --from -30d for the past
+gcal-api search dentist -j                  # next 365d; past: --from -30d --to today
 gcal-api get <id> -j                        # adds desc, attendees (email:y|n|m|?), meet, repeat
 gcal-api free --week -j                     # merged busy blocks
 ```
