@@ -17,7 +17,7 @@ description: >-
 - Notes are truncated at 4k chars (`truncated: true`); use `-F` only when you must read the rest.
 - `delete`, `clear-completed`, `lists delete` need `--yes`. Only pass it after the user explicitly asked for that deletion.
 - Never guess task ids; take them from `list` / `search` output.
-- Dates are date only. The Tasks API cannot store a due time (verified: `due` with a time component is truncated to the date at 00:00Z), so there is no `--time` flag. If the user wants a time, put it in the title or notes (e.g. `"Call dentist 09:30"`), or offer a Calendar event via the **gws** skill. Do not create the extra event unasked. Relative dates (`today`, `tomorrow`, `+Nd`) use `--tz <IANA>`, else the `TZ` env var, else the system zone. An invalid `--tz` errors; an invalid `TZ` env value falls back to the system zone.
+- Dates are date only. Tasks API cannot store due time (verified: `due` time component truncated to date 00:00Z). `--time HH:MM` (24h, needs `--due` on `add`) works around it by appending ` @ HH:MM` to the title; `edit --time` replaces an existing suffix, `edit --clear-time` removes it. It is only text: no reminder fires. For a real alert offer a Calendar event via **gcal-api**; do not create one unasked. Relative dates (`today`, `tomorrow`, `+Nd`) use `--tz <IANA>`, else the `TZ` env var, else the system zone. An invalid `--tz` errors; an invalid `TZ` env value falls back to the system zone.
 - For anything not covered here (e.g. raw API fields, assigned tasks) load the **gws** skill.
 
 ## Lists
@@ -51,6 +51,8 @@ Output: `{ tasks: [{ id, title, status: open|done, due?, notes?, truncated?, par
 ```bash
 gtasks-api add "Pay rent" --due +3d -l Home --notes "ref 123" -j
 gtasks-api add "Subtask" --parent <id> -j
+gtasks-api add "Call dentist" --due tomorrow --time 09:30 -j   # title becomes "Call dentist @ 09:30"
+gtasks-api edit <id> --time 14:00 -j   # --clear-time removes it
 gtasks-api edit <id> --title "New" --due tomorrow -j
 gtasks-api edit <id> --clear-due --clear-notes -j   # --clear-X with --X: the set value wins
 gtasks-api done <id> -j        # undone <id> reopens

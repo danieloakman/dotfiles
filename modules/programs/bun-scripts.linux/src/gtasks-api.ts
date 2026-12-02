@@ -93,6 +93,22 @@ export function parseDue(input: string, now = new Date()): string {
 	throw new Error(`Bad date "${input}" (use YYYY-MM-DD, today, tomorrow, +Nd)`);
 }
 
+const TIME_SUFFIX = / @ \d{2}:\d{2}$/;
+
+/** Accepts HH:MM (24h). Returns zero-padded HH:MM. */
+export function parseTime(input: string): string {
+	const m = /^(\d{1,2}):(\d{2})$/.exec(input.trim());
+	if (!m || Number(m[1]) > 23 || Number(m[2]) > 59)
+		throw new Error(`Bad time "${input}" (use HH:MM, 24h)`);
+	return `${m[1]!.padStart(2, '0')}:${m[2]}`;
+}
+
+/** API cannot store due time; encode it as a trailing " @ HH:MM" in the title. */
+export function withTime(title: string, time?: string): string {
+	const base = title.replace(TIME_SUFFIX, '');
+	return time ? `${base} @ ${time}` : base;
+}
+
 const toRfc = (date: string) => `${date}T00:00:00.000Z`;
 
 // ---------- API ----------
@@ -526,6 +542,7 @@ Usage
 Options
   --list, -l <list>   Target list (default @default)
   --due <date>        YYYY-MM-DD, today, tomorrow, +Nd
+  --time <HH:MM>      Due time (24h); stored as ' @ HH:MM' title suffix (API has no due time)
   --tz <iana>         Timezone for relative dates (default $TZ / system)
   --notes <text>      Notes
   --parent <id>       Create as subtask of this task
@@ -537,6 +554,7 @@ Options
 			flags: {
 				...common,
 				due: { type: 'string', default: '' },
+				time: { type: 'string', default: '' },
 				notes: { type: 'string', default: '' },
 				parent: { type: 'string', default: '' }
 			}
@@ -549,10 +567,11 @@ Options
 		showHelp(1);
 		exit('Provide a title');
 	}
+	if (flags.time && !flags.due) exit('--time requires --due');
 	await wrap('Add', async () => {
 		const list = await resolveList(flags.list);
 		const body = {
-			title,
+			title: flags.time ? withTime(title, parseTime(flags.time)) : title,
 			...(flags.notes && { notes: flags.notes }),
 			...(flags.due && { due: toRfc(parseDue(flags.due)) })
 		};
@@ -583,8 +602,10 @@ Options
   --title <text>
   --notes <text>      Replace notes ('' with --clear-notes to remove)
   --due <date>        YYYY-MM-DD, today, tomorrow, +Nd
+  --time <HH:MM>      Due time (24h); stored as ' @ HH:MM' title suffix (API has no due time)
   --tz <iana>         Timezone for relative dates (default $TZ / system)
   --clear-due         Remove due date
+  --clear-time        Remove ' @ HH:MM' title suffix
   --clear-notes       Remove notes
   --json, -j
 		`.trimStart(),
@@ -596,6 +617,8 @@ Options
 				title: { type: 'string', default: '' },
 				notes: { type: 'string', default: '' },
 				due: { type: 'string', default: '' },
+				time: { type: 'string', default: '' },
+				clearTime: { type: 'boolean', default: false },
 				clearDue: { type: 'boolean', default: false },
 				clearNotes: { type: 'boolean', default: false }
 			}
@@ -619,10 +642,23 @@ Options
 			exit(err instanceof Error ? err.message : String(err));
 		}
 	}
-	if (!Object.keys(body).length && !clear.length)
-		exit('Nothing to change (use --title/--notes/--due/--clear-*)');
+	let time: string | undefined;
+	if (flags.time) {
+		try {
+			time = parseTime(flags.time);
+		} catch (err) {
+			exit(err instanceof Error ? err.message : String(err));
+		}
+	}
+	const retime = !!time || flags.clearTime;
+	if (!Object.keys(body).length && !clear.length && !retime)
+		exit('Nothing to change (use --title/--notes/--due/--time/--clear-*)');
 	await wrap('Edit', async () => {
 		const list = await resolveList(flags.list);
+		if (retime) {
+			const base = flags.title || (await getTask(list, id)).title || '';
+			body.title = withTime(base, time);
+		}
 		const t = clear.length
 			? await clearFields(list, id, clear, body)
 			: await patchTask(list, id, body);
@@ -797,7 +833,7 @@ Reads
 
 Task writes
   add <title...>             Create (--due --notes --parent)
-  edit <id>                  Patch (--title --notes --due --clear-due)
+  edit <id>                  Patch (--title --notes --due --time --clear-due --clear-time)
   done <id> / undone <id>    Complete / reopen
   move <id>                  Reparent/reorder/move list
   delete <id> --yes          Delete
