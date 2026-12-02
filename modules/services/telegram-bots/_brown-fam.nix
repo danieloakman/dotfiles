@@ -50,12 +50,4 @@ in
     name = "brown-fam-cal";
     body = ''bf_handle_forced calendar "$@" '';
   };
-  callback = mkRunner {
-    name = "brown-fam-callback";
-    body = ''bf_handle_callback'';
-  };
-  default = mkRunner {
-    name = "brown-fam-default";
-    body = ''bf_handle_default "$@" '';
-  };
 }

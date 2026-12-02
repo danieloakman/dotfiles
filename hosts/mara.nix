@@ -194,14 +194,10 @@ in
               timeoutSec = 660;
             };
           };
-          callbackCommand = {
-            package = bf.callback;
-            timeoutSec = 120;
-          };
-          defaultCommand = {
-            package = bf.default;
-            timeoutSec = 660;
-            env.WORKSPACE = "${env.home}/repos/personal/dotfiles";
+          # Free-form messages (allowed users, private chats) go to the Orca bot.
+          orca = {
+            bot = "BrownFam";
+            ack = "typing";
           };
         };
       };

@@ -8,6 +8,13 @@ let
   telegramBotsPackage =
     inputs.telegram-bots.packages.${pkgs.stdenv.hostPlatform.system}.default;
 
+  # The packaged CLI's main program is orca-ide; the daemon runs getExe of
+  # orca.package, so wrap `orca` and point it at the user's Orca data dir.
+  orcaCliPackage = pkgs.writeShellScriptBin "orca" ''
+    export ORCA_USER_DATA_PATH=''${ORCA_USER_DATA_PATH:-${env.home}/.config/orca}
+    exec ${lib.getExe' config.my.programs.orca.package "orca"} "$@"
+  '';
+
   runnableModule = {
     options = {
       package = lib.mkOption {
@@ -50,6 +57,32 @@ let
       env = lib.mkOption {
         type = lib.types.attrsOf lib.types.str;
         default = { };
+      };
+    };
+  };
+
+  orcaModule = {
+    options = {
+      bot = lib.mkOption {
+        type = lib.types.str;
+        example = "BrownFam";
+        description = "Orca bot name that receives handoffs (`--to bot:<name>`).";
+      };
+      package = lib.mkOption {
+        type = lib.types.package;
+        default = orcaCliPackage;
+        defaultText = lib.literalExpression "wrapper around the `orca` CLI of my.programs.orca.package (sets ORCA_USER_DATA_PATH)";
+        description = "Orca CLI package; its main program is run by the daemon.";
+      };
+      timeoutSec = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 30;
+        description = "Kill each Orca CLI call after this many seconds.";
+      };
+      ack = lib.mkOption {
+        type = lib.types.enum [ "none" "typing" ];
+        default = "none";
+        description = "Immediate acknowledgement while the message is queued to Orca: `typing` sends a Telegram typing indicator.";
       };
     };
   };
@@ -118,6 +151,17 @@ let
         description = "Optional runner for inline button presses (Auto-confirm / Confirm / Undo).";
       };
 
+      orca = lib.mkOption {
+        type = lib.types.nullOr (lib.types.submodule orcaModule);
+        default = null;
+        description = ''
+          Route free-form messages from allowed users in private chats to an
+          Orca bot instead of running defaultCommand. Slash commands still run.
+          Requires non-empty allowed-user-ids; exclusive with defaultCommand
+          and callbackCommand.
+        '';
+      };
+
       commands = lib.mkOption {
         type = lib.types.attrsOf (lib.types.submodule commandModule);
         default = { };
@@ -133,6 +177,10 @@ let
   };
 
   enabledInstances = lib.filterAttrs (_: inst: inst.enable) cfg.instances;
+  orcaInstances = lib.filterAttrs (_: inst: inst.orca != null) enabledInstances;
+  orcaBotDir = inst: ".orca/bots/${lib.toLower inst.orca.bot}";
+  telegramMsgSkill =
+    inputs.telegram-bots.packages.${pkgs.stdenv.hostPlatform.system}.telegram-msg-skill;
 
   brownFamEnabled =
     lib.attrByPath [ "instances" "brown-fam" "enable" ] false cfg;
@@ -189,8 +237,7 @@ in
       type = lib.types.attrsOf lib.types.package;
       readOnly = true;
       description = ''
-        Packages for instances.brown-fam commands / defaultCommand
-        (expense, task, cal, default, callback).
+        Packages for instances.brown-fam slash commands (expense, task, cal).
       '';
     };
   };
@@ -201,7 +248,19 @@ in
     }
     (lib.mkIf (enabledInstances != { }) (env.selectPlatform {
       linux = {
-        assertions = lib.optionals brownFamEnabled [
+        assertions = lib.concatLists
+          (lib.mapAttrsToList
+            (name: inst: lib.optionals (inst.orca != null) [
+              {
+                assertion = inst.allowed-user-ids != [ ];
+                message = "my.services.telegram-bots.instances.${name}.orca requires non-empty allowed-user-ids.";
+              }
+              {
+                assertion = inst.defaultCommand == null && inst.callbackCommand == null;
+                message = "my.services.telegram-bots.instances.${name}.orca is mutually exclusive with defaultCommand and callbackCommand.";
+              }
+            ])
+            enabledInstances) ++ lib.optionals brownFamEnabled [
           {
             assertion = config.my.programs.gws.enable;
             message = "my.services.telegram-bots.instances.brown-fam.enable requires my.programs.gws.enable.";
@@ -230,8 +289,19 @@ in
 
         environment.systemPackages = [ cfg.package ];
 
-        home-manager.users.${env.user} = {
+        home-manager.users.${env.user} = { lib, ... }: {
           imports = [ inputs.telegram-bots.homeManagerModules.default ];
+
+          # Teach each Orca bot the reply protocol. Only SKILL.md is a symlink;
+          # the bot dirs stay real so Orca can write beside it.
+          home.file = lib.mapAttrs'
+            (_: inst: lib.nameValuePair
+              "${orcaBotDir inst}/skills/telegram-msg/SKILL.md"
+              { source = telegramMsgSkill; })
+            orcaInstances;
+          home.activation.telegramBotsOrcaSkillDirs = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
+            ${lib.concatMapStringsSep "\n" (inst: "mkdir -p \"$HOME/${orcaBotDir inst}/skills/telegram-msg\"") (lib.attrValues orcaInstances)}
+          '';
 
           services.telegram-bots = {
             inherit (cfg) package;
@@ -247,7 +317,7 @@ in
                 inherit (inst) context;
                 features.builtinHelp = inst.features.builtinHelp;
                 inherit (inst) extraEnvironment;
-                inherit (inst) defaultCommand callbackCommand;
+                inherit (inst) defaultCommand callbackCommand orca;
                 inherit (inst) commands;
               })
               enabledInstances;
