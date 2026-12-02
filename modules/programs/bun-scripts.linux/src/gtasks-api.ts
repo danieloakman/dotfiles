@@ -109,6 +109,17 @@ export function withTime(title: string, time?: string): string {
 	return time ? `${base} @ ${time}` : base;
 }
 
+/** Title for edit: keeps the current (or new title's own) time suffix unless changed/cleared. */
+export function editTitle(
+	cur: string,
+	o: { title?: string; time?: string; clearTime?: boolean; clearDue?: boolean }
+): string {
+	const keep = (t: string) => TIME_SUFFIX.exec(t)?.[0].slice(3);
+	const time =
+		o.time ?? (o.clearTime || o.clearDue ? undefined : (keep(o.title ?? '') ?? keep(cur)));
+	return withTime(o.title ?? cur, time);
+}
+
 const toRfc = (date: string) => `${date}T00:00:00.000Z`;
 
 // ---------- API ----------
@@ -632,7 +643,6 @@ Options
 		exit('Provide a task id');
 	}
 	const body: Record<string, unknown> = {};
-	if (flags.title) body.title = flags.title;
 	if (flags.notes) body.notes = flags.notes;
 	const clear = [...(flags.clearNotes ? ['notes'] : []), ...(flags.clearDue ? ['due'] : [])];
 	if (flags.due) {
@@ -650,14 +660,22 @@ Options
 			exit(err instanceof Error ? err.message : String(err));
 		}
 	}
-	const retime = !!time || flags.clearTime;
-	if (!Object.keys(body).length && !clear.length && !retime)
+	if (time && flags.clearDue) exit('--time conflicts with --clear-due');
+	if (time && flags.clearTime) exit('Pass either --time or --clear-time');
+	const retitle = !!(flags.title || time || flags.clearTime || flags.clearDue);
+	if (!Object.keys(body).length && !clear.length && !retitle)
 		exit('Nothing to change (use --title/--notes/--due/--time/--clear-*)');
 	await wrap('Edit', async () => {
 		const list = await resolveList(flags.list);
-		if (retime) {
-			const base = flags.title || (await getTask(list, id)).title || '';
-			body.title = withTime(base, time);
+		if (retitle) {
+			const cur = await getTask(list, id);
+			if (time && !flags.due && !cur.due) throw new Error('--time requires a due date (use --due)');
+			body.title = editTitle(cur.title ?? '', {
+				title: flags.title || undefined,
+				time,
+				clearTime: flags.clearTime,
+				clearDue: flags.clearDue
+			});
 		}
 		const t = clear.length
 			? await clearFields(list, id, clear, body)

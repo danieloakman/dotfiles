@@ -17,7 +17,7 @@ description: >-
 - Notes are truncated at 4k chars (`truncated: true`); use `-F` only when you must read the rest.
 - `delete`, `clear-completed`, `lists delete` need `--yes`. Only pass it after the user explicitly asked for that deletion.
 - Never guess task ids; take them from `list` / `search` output.
-- Dates are date only. Tasks API cannot store due time (verified: `due` time component truncated to date 00:00Z). `--time HH:MM` (24h, needs `--due` on `add`) works around it by appending ` @ HH:MM` to the title; `edit --time` replaces an existing suffix, `edit --clear-time` removes it. It is only text: no reminder fires. For a real alert offer a Calendar event via **gcal-api**; do not create one unasked. Relative dates (`today`, `tomorrow`, `+Nd`) use `--tz <IANA>`, else the `TZ` env var, else the system zone. An invalid `--tz` errors; an invalid `TZ` env value falls back to the system zone.
+- Dates are date only. Tasks API cannot store due time (verified: `due` time component truncated to date 00:00Z). `--time HH:MM` (24h, needs `--due` on `add`) works around it by appending ` @ HH:MM` to the title; `edit --time` needs an existing or new due date and replaces any suffix; `edit --clear-time` removes it; `edit --title` and no `--time` keeps the existing suffix; `edit --clear-due` drops it. It is only text: no reminder fires. For a real alert offer a Calendar event via **gcal-api**; do not create one unasked. Relative dates (`today`, `tomorrow`, `+Nd`) use `--tz <IANA>`, else the `TZ` env var, else the system zone. An invalid `--tz` errors; an invalid `TZ` env value falls back to the system zone.
 - For anything not covered here (e.g. raw API fields, assigned tasks) load the **gws** skill.
 
 ## Lists
