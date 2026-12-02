@@ -195,7 +195,10 @@ in
             };
           };
           # Free-form messages (allowed users, private chats) go to the Orca bot.
-          orca.bot = "BrownFam";
+          orca = {
+            bot = "BrownFam";
+            ack = "typing";
+          };
         };
       };
       # uptime-kuma.enable = true;

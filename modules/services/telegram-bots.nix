@@ -79,6 +79,11 @@ let
         default = 30;
         description = "Kill each Orca CLI call after this many seconds.";
       };
+      ack = lib.mkOption {
+        type = lib.types.enum [ "none" "typing" ];
+        default = "none";
+        description = "Immediate acknowledgement while the message is queued to Orca: `typing` sends a Telegram typing indicator.";
+      };
     };
   };
 
@@ -172,6 +177,10 @@ let
   };
 
   enabledInstances = lib.filterAttrs (_: inst: inst.enable) cfg.instances;
+  orcaInstances = lib.filterAttrs (_: inst: inst.orca != null) enabledInstances;
+  orcaBotDir = inst: ".orca/bots/${lib.toLower inst.orca.bot}";
+  telegramMsgSkill =
+    inputs.telegram-bots.packages.${pkgs.stdenv.hostPlatform.system}.telegram-msg-skill;
 
   brownFamEnabled =
     lib.attrByPath [ "instances" "brown-fam" "enable" ] false cfg;
@@ -280,8 +289,19 @@ in
 
         environment.systemPackages = [ cfg.package ];
 
-        home-manager.users.${env.user} = {
+        home-manager.users.${env.user} = { lib, ... }: {
           imports = [ inputs.telegram-bots.homeManagerModules.default ];
+
+          # Teach each Orca bot the reply protocol. Only SKILL.md is a symlink;
+          # the bot dirs stay real so Orca can write beside it.
+          home.file = lib.mapAttrs'
+            (_: inst: lib.nameValuePair
+              "${orcaBotDir inst}/skills/telegram-msg/SKILL.md"
+              { source = telegramMsgSkill; })
+            orcaInstances;
+          home.activation.telegramBotsOrcaSkillDirs = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
+            ${lib.concatMapStringsSep "\n" (inst: "mkdir -p \"$HOME/${orcaBotDir inst}/skills/telegram-msg\"") (lib.attrValues orcaInstances)}
+          '';
 
           services.telegram-bots = {
             inherit (cfg) package;
