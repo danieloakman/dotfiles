@@ -79,6 +79,11 @@ let
         default = 30;
         description = "Kill each Orca CLI call after this many seconds.";
       };
+      sendDirs = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = "Extra absolute directories the bot may send files from (besides the attachments dir).";
+      };
       ack = lib.mkOption {
         type = lib.types.enum [ "none" "typing" ];
         default = "none";
