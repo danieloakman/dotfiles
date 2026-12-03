@@ -133,6 +133,7 @@ in
         triage.enable = true;
       };
       pia.enable = true;
+      playwright-browser.enable = true;
       qbittorrent = {
         enable = true;
         download-dir = "/run/media/HDD_1/Downloads";

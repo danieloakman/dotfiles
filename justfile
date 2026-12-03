@@ -123,6 +123,16 @@ check-hosts:
       echo
     done
 
+# One-time manual login: ensure headed Chrome + noVNC are up, print the tailnet URL.
+[linux]
+browser-login:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    systemctl --user start playwright-xvfb playwright-chrome playwright-x11vnc playwright-novnc
+    url="https://novnc.dinosaur-crocodile.ts.net/vnc.html?autoconnect=true&resize=scale"
+    echo "Log in via: $url"
+    xdg-open "$url" 2>/dev/null || true
+
 # What CI runs locally for this platform (fmt + lint + all host evals).
 ci: fmt-check lint check-hosts
 
