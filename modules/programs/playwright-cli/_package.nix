@@ -8,6 +8,7 @@
 , nodejs
 , jq
 , playwright-driver
+, cdpEndpoint ? null # attach to an existing browser over CDP instead of launching one
 }:
 
 let
@@ -43,5 +44,5 @@ runCommand "playwright-cli-${driver.version}"
     --set PLAYWRIGHT_BROWSERS_PATH ${browsers} \
     --set PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS true \
     --set-default PLAYWRIGHT_MCP_BROWSER chromium \
-    --set-default PLAYWRIGHT_MCP_EXECUTABLE_PATH "$chrome"
+    --set-default PLAYWRIGHT_MCP_EXECUTABLE_PATH "$chrome"${lib.optionalString (cdpEndpoint != null) " \\\n    --set-default PLAYWRIGHT_MCP_CDP_ENDPOINT ${lib.escapeShellArg cdpEndpoint}"}
 ''

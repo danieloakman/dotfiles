@@ -2,6 +2,13 @@
 # Xvfb :99 -> Chrome (CDP on localhost) + x11vnc -> websockify/noVNC, published only
 # as a tailnet-only Tailscale service (never Funnel). Bots attach over CDP, so logins
 # persist across runs and reboots; Daniel can watch/step in (captcha, 2FA) via noVNC.
+#
+# Admin steps (outside this repo):
+# - Tailscale ACL/grant: restrict `svc:<tailscale-service>` to Dan's devices only
+#   (the noVNC session is a logged-in browser; VNC password is the second factor).
+# - sops secret `playwright_vnc_password` (listed in services/secrets.linux.nix) must
+#   exist in secrets/secrets.yaml (`just edit-secrets`), else the Mara rebuild fails.
+#   VNC auth only uses the first 8 characters.
 { config, lib, pkgs, env, ... }:
 let
   cfg = config.my.services.playwright-browser;
@@ -9,6 +16,17 @@ let
   profileDir = "${env.home}/.local/state/playwright/${cfg.profile}";
   cdpEndpoint = "http://127.0.0.1:${toString cfg.cdp-port}";
   novncRoot = "${pkgs.novnc}/share/webapps/novnc";
+  vncPasswordFile = config.sops.secrets.playwright_vnc_password.path;
+  novncUrl = "https://${cfg.tailscale-service}.${cfg.tailnet-domain}/vnc.html?autoconnect=true&resize=scale";
+  loginScript = pkgs.writeShellApplication {
+    name = "playwright-browser-login";
+    text = ''
+      systemctl --user start playwright-xvfb playwright-chrome playwright-x11vnc playwright-novnc
+      echo "Open: ${novncUrl}"
+      echo "VNC password: cat ${vncPasswordFile}"
+      xdg-open ${lib.escapeShellArg novncUrl} 2>/dev/null || true
+    '';
+  };
   resolution = "${toString cfg.width}x${toString cfg.height}";
 in
 {
@@ -33,6 +51,11 @@ in
     };
     vnc-port = lib.mkOption { type = lib.types.port; default = 5999; description = "x11vnc port (127.0.0.1 only)."; };
     novnc-port = lib.mkOption { type = lib.types.port; default = 6080; description = "noVNC/websockify port (127.0.0.1 only)."; };
+    tailnet-domain = lib.mkOption {
+      type = lib.types.str;
+      default = "dinosaur-crocodile.ts.net";
+      description = "MagicDNS suffix of the tailnet.";
+    };
     tailscale-service = lib.mkOption {
       type = lib.types.str;
       default = "novnc";
@@ -44,14 +67,17 @@ in
     # Keep the user services running from boot without an interactive login.
     users.users.${env.user}.linger = true;
 
+    # playwright-cli attaches to the long-lived headed Chrome (persistent profile),
+    # wrapper-level so shells, systemd and Telegram/Orca agents all get it.
+    my.programs.playwright-cli.cdpEndpoint = lib.mkIf config.my.programs.playwright-cli.enable cdpEndpoint;
+
     # Tailnet-only HTTPS in front of localhost noVNC. Never Funnel.
     services.tailscale.serve.services.${cfg.tailscale-service} = {
       endpoints."tcp:443" = "http://127.0.0.1:${toString cfg.novnc-port}";
     };
 
     home-manager.users.${env.user} = { lib, ... }: {
-      # playwright-cli attaches to the long-lived headed Chrome (persistent profile).
-      home.sessionVariables.PLAYWRIGHT_MCP_CDP_ENDPOINT = cdpEndpoint;
+      home.packages = [ loginScript ];
 
       # Profile holds session cookies: 0700, under ~/.local/state (not in Syncthing's ~/sync).
       home.activation.playwrightBrowserProfile = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
@@ -78,6 +104,7 @@ in
           };
           Service = {
             Environment = [ "DISPLAY=${display}" ];
+            # CDP is unauthenticated: any local user can drive this browser (127.0.0.1 only).
             ExecStart = lib.concatStringsSep " " [
               (lib.getExe pkgs.google-chrome)
               "--user-data-dir=${profileDir}"
@@ -87,9 +114,12 @@ in
               "--window-size=${toString cfg.width},${toString cfg.height}"
               "--no-first-run"
               "--no-default-browser-check"
+              # Cookies are encrypted with Chrome's fixed "basic" key, i.e. weak at rest.
+              # libsecret/gnome-keyring needs an unlocked login keyring, which a headless
+              # boot-time session lacks; the profile's 0700 perms are the real protection.
               "--password-store=basic"
             ];
-            Restart = "on-failure";
+            Restart = "always";
             RestartSec = 5;
           };
           Install.WantedBy = [ "default.target" ];
@@ -106,7 +136,8 @@ in
               "${pkgs.x11vnc}/bin/x11vnc"
               "-display ${display}"
               "-localhost -rfbport ${toString cfg.vnc-port}"
-              "-forever -shared -nopw -noxdamage -quiet"
+              "-passwdfile ${lib.escapeShellArg vncPasswordFile}"
+              "-forever -shared -noxdamage -quiet"
             ];
             Restart = "on-failure";
             RestartSec = 3;
@@ -133,7 +164,7 @@ in
     my.programs.agents.rules.playwright-browser = lib.mkIf config.my.programs.agents.enable ''
       ## Browser logins (playwright-cli)
       - `PLAYWRIGHT_MCP_CDP_ENDPOINT` points playwright-cli at a long-lived headed Chrome on a virtual display (persistent profile, stays logged in across runs and reboots). Use `playwright-cli` as normal; do not launch your own browser, pass `--isolated`, or delete the profile.
-      - Do not log in to a site with credentials you were not given. If a login, captcha or 2FA step needs a human, stop and send Dan a Telegram message with the noVNC URL https://${cfg.tailscale-service}.dinosaur-crocodile.ts.net/vnc.html?autoconnect=true&resize=scale , say which site and step, then wait for the reply before continuing (Chrome keeps the page open; re-snapshot after Dan confirms).
+      - Do not log in to a site with credentials you were not given. If a login, captcha or 2FA step needs a human, stop and send Dan a Telegram message with the noVNC URL ${novncUrl} , say which site and step, (Dan knows the VNC password; never put it in the message), then wait for the reply before continuing (Chrome keeps the page open; re-snapshot after Dan confirms).
       - If the CDP endpoint is unreachable: `systemctl --user status playwright-chrome playwright-xvfb`.
     '';
   };

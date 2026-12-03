@@ -27,6 +27,7 @@ let
     "tailscale_api_key"
     "speedtest_tracker_app_key"
     "speedtest_tracker_api_key"
+    "playwright_vnc_password" # VNC password for the playwright-browser noVNC session
   ];
   group = "secrets"; # Group to access the secrets
 in
