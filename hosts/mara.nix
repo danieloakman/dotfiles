@@ -198,6 +198,7 @@ in
           orca = {
             bot = "BrownFam";
             ack = "typing";
+            sendDirs = [ "/home/dano/Sync/imgs" ];
           };
         };
       };
