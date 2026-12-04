@@ -5,13 +5,14 @@ let
   gmailApiSkill = ./skills/gmail-api;
   gtasksApiSkill = ./skills/gtasks-api;
   gcalApiSkill = ./skills/gcal-api;
+  weatherSkill = ./skills/weather;
 in
 {
   options.my.programs.bun-scripts = {
     enable = lib.mkEnableOption "Enable the bun-scripts package";
 
     enable-agent-skill = lib.mkEnableOption ''
-      Install the gmail-api, gtasks-api and gcal-api skills for AI agents (via my.programs.agents)
+      Install the gmail-api, gtasks-api, gcal-api and weather skills for AI agents (via my.programs.agents)
     '' // {
       default = true;
     };
@@ -44,5 +45,12 @@ in
         && config.my.programs.agents.enable
       )
       gcalApiSkill;
+
+    my.programs.agents.skill-dirs.weather = lib.mkIf
+      (
+        config.my.programs.bun-scripts.enable-agent-skill
+        && config.my.programs.agents.enable
+      )
+      weatherSkill;
   };
 }
