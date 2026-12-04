@@ -1,4 +1,4 @@
-import { zohoAuthHeader } from './zoho-auth';
+import { clearZohoTokenCache, zohoAuthHeader } from './zoho-auth';
 
 export type ZohoRequestInit = {
 	method?: string;
@@ -8,6 +8,8 @@ export type ZohoRequestInit = {
 	accept?: string;
 	/** Return raw Response (binary downloads). */
 	raw?: boolean;
+	/** Internal: already retried after clearing a rejected cached token. */
+	_retried401?: boolean;
 };
 
 function buildUrl(base: string, path: string, query?: ZohoRequestInit['query']): string {
@@ -25,6 +27,7 @@ function buildUrl(base: string, path: string, query?: ZohoRequestInit['query']):
 
 /**
  * Authenticated Zoho HTTP call. Does not log request/response bodies that may contain secrets.
+ * On HTTP 401, clears the token cache, refreshes once, and retries the request once.
  */
 export async function zohoFetch(
 	apiBase: string,
@@ -45,6 +48,11 @@ export async function zohoFetch(
 		headers,
 		body
 	});
+	if (res.status === 401 && !init._retried401) {
+		clearZohoTokenCache();
+		await res.arrayBuffer().catch(() => undefined);
+		return zohoFetch(apiBase, path, { ...init, _retried401: true });
+	}
 	return res;
 }
 
@@ -88,21 +96,49 @@ export function summarizeZohoError(json: unknown, status: number): string {
 		}
 		if (typeof o.message === 'string') return `Zoho API ${status}: ${o.message}`;
 		if (typeof o.error === 'string') return `Zoho API ${status}: ${o.error}`;
+		if (typeof o.error_description === 'string')
+			return `Zoho API ${status}: ${o.error_description}`;
 	}
 	return `Zoho API HTTP ${status}`;
 }
 
-/** Detect free-plan / permission blocks for the Mail probe. */
+/**
+ * Detect free-plan / permission blocks for the Mail probe.
+ * Call only when `!res.ok`. Prefers structured status/error fields over body substrings.
+ */
 export function isPlanOrPermissionError(status: number, json: unknown): boolean {
 	if (status === 403 || status === 401) return true;
 	if (!json || typeof json !== 'object') return false;
-	const text = JSON.stringify(json).toLowerCase();
-	return (
-		text.includes('permission') ||
-		text.includes('not allowed') ||
-		text.includes('plan') ||
-		text.includes('subscription') ||
-		text.includes('oauth_scope') ||
-		text.includes('unauthorized')
-	);
+	const o = json as Record<string, unknown>;
+	if (typeof o.error === 'string') {
+		const e = o.error.toLowerCase();
+		if (
+			e.includes('unauthorized') ||
+			e.includes('invalid_token') ||
+			e.includes('oauth') ||
+			e.includes('scope') ||
+			e.includes('permission')
+		)
+			return true;
+	}
+	if (o.status && typeof o.status === 'object') {
+		const st = o.status as Record<string, unknown>;
+		const code = st.code;
+		if (code === 401 || code === 403 || code === '401' || code === '403') return true;
+		const desc = typeof st.description === 'string' ? st.description.toLowerCase() : '';
+		if (
+			desc.includes('permission') ||
+			desc.includes('not allowed') ||
+			desc.includes('unauthorized') ||
+			desc.includes('forbidden')
+		)
+			return true;
+	}
+	if (Array.isArray(o.data) && o.data[0] && typeof o.data[0] === 'object') {
+		const first = o.data[0] as Record<string, unknown>;
+		const code = typeof first.code === 'string' ? first.code.toLowerCase() : '';
+		if (code.includes('permission') || code.includes('authorization') || code.includes('scope'))
+			return true;
+	}
+	return false;
 }

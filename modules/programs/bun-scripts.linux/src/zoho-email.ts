@@ -1,6 +1,6 @@
 #! bun
 import { mkdirSync, writeFileSync } from 'fs';
-import { join, resolve } from 'path';
+import { dirname, isAbsolute, relative, resolve } from 'path';
 import meow from 'meow';
 import { exit, helpFlag } from './utils/cli';
 import {
@@ -82,6 +82,45 @@ export function buildSearchKey(query: string): string {
 	// Pass through if user already used Zoho search syntax (contains ':')
 	if (q.includes(':')) return q;
 	return `content:${q}`;
+}
+
+const ATTACHMENT_ID_RE = /^[A-Za-z0-9._-]+$/;
+
+/** Reject path-like attachment ids before they reach resolve()/URL paths. */
+export function assertSafeAttachmentId(id: string): string {
+	const s = id.trim();
+	if (!ATTACHMENT_ID_RE.test(s)) {
+		throw new Error(
+			`Invalid attachmentId "${id}" (allowed: /^[A-Za-z0-9._-]+$/; no path separators)`
+		);
+	}
+	return s;
+}
+
+/**
+ * Resolve download path under cwd (downloads never escape the working directory).
+ * Relative `-o` paths are resolved from cwd; absolute paths must still stay under cwd.
+ */
+export function resolveDownloadPath(
+	out: string | undefined,
+	attachmentId: string,
+	cwd = process.cwd()
+): string {
+	const safeId = assertSafeAttachmentId(attachmentId);
+	const root = resolve(cwd);
+	const candidate = out?.trim() ? resolve(root, out) : resolve(root, `zoho-att-${safeId}`);
+	const rel = relative(root, candidate);
+	if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
+		throw new Error(`Download path must stay under cwd (${root})`);
+	}
+	return candidate;
+}
+
+/** `send` refuses unless `--send` is set; draft never sends. */
+export function requireSendFlag(kind: 'draft' | 'send', sendFlag: boolean): void {
+	if (kind === 'send' && !sendFlag) {
+		throw new Error('Refusing to send without --send (use zoho-email draft … to save a draft)');
+	}
 }
 
 type AccountsResponse = {
@@ -175,15 +214,18 @@ Reports whether the free plan / current token allows Mail REST access.
 		} catch {
 			/* ignore */
 		}
-		if (!accRes.ok || isPlanOrPermissionError(accRes.status, accJson)) {
+		if (!accRes.ok) {
 			const err = summarizeZohoError(accJson, accRes.status);
+			const planish = isPlanOrPermissionError(accRes.status, accJson);
 			result.accounts = {
 				ok: false,
 				status: accRes.status,
 				error: err
 			};
 			result.verdict = 'blocked';
-			result.note = `Accounts list failed (HTTP ${accRes.status}: ${err}). Likely missing ZohoMail.accounts.READ on the refresh token, wrong Mail DC, or free-plan REST restriction.`;
+			result.note = planish
+				? `Accounts list failed (HTTP ${accRes.status}: ${err}). Likely missing ZohoMail.accounts.READ, wrong Mail DC, or free-plan REST restriction.`
+				: `Accounts list failed (HTTP ${accRes.status}: ${err}).`;
 			printMailOut(result, flags.table);
 			return;
 		}
@@ -213,15 +255,18 @@ Reports whether the free plan / current token allows Mail REST access.
 		} catch {
 			/* ignore */
 		}
-		if (!foldRes.ok || isPlanOrPermissionError(foldRes.status, foldJson)) {
+		if (!foldRes.ok) {
+			const err = summarizeZohoError(foldJson, foldRes.status);
+			const planish = isPlanOrPermissionError(foldRes.status, foldJson);
 			result.folders = {
 				ok: false,
 				status: foldRes.status,
-				error: summarizeZohoError(foldJson, foldRes.status)
+				error: err
 			};
 			result.verdict = 'blocked';
-			result.note =
-				'Folders list failed after accounts OK — likely missing ZohoMail.folders.READ or plan restriction.';
+			result.note = planish
+				? `Folders list failed after accounts OK (HTTP ${foldRes.status}: ${err}) — likely missing ZohoMail.folders.READ or plan restriction.`
+				: `Folders list failed after accounts OK (HTTP ${foldRes.status}: ${err}).`;
 			printMailOut(result, flags.table);
 			return;
 		}
@@ -425,9 +470,11 @@ Options
 			return;
 		}
 		if (!attachmentId) exit('Provide an attachmentId');
+		const safeAtt = assertSafeAttachmentId(attachmentId);
+		const outPath = resolveDownloadPath(flags.out || undefined, safeAtt);
 		const res = await zohoFetch(
 			mailBase(),
-			`api/accounts/${accountId}/folders/${flags.folder}/messages/${messageId}/attachments/${attachmentId}`,
+			`api/accounts/${accountId}/folders/${flags.folder}/messages/${messageId}/attachments/${safeAtt}`,
 			{ accept: 'application/octet-stream' }
 		);
 		if (!res.ok) {
@@ -441,10 +488,12 @@ Options
 			throw new Error(summarizeZohoError(json, res.status));
 		}
 		const buf = Buffer.from(await res.arrayBuffer());
-		const outPath = flags.out ? resolve(flags.out) : resolve(`./zoho-att-${attachmentId}`);
-		mkdirSync(join(outPath, '..'), { recursive: true });
+		mkdirSync(dirname(outPath), { recursive: true });
 		writeFileSync(outPath, buf);
-		printMailOut({ written: outPath, bytes: buf.length, attachmentId, messageId }, flags.table);
+		printMailOut(
+			{ written: outPath, bytes: buf.length, attachmentId: safeAtt, messageId },
+			flags.table
+		);
 	});
 }
 
@@ -487,8 +536,10 @@ Options
 		}
 	);
 	if (flags.help) showHelp(0);
-	if (kind === 'send' && !flags.send) {
-		exit('Refusing to send without --send (use zoho-email draft … to save a draft)');
+	try {
+		requireSendFlag(kind, flags.send);
+	} catch (err) {
+		exit(err instanceof Error ? err.message : String(err));
 	}
 	if (!flags.to) exit('Provide --to');
 	let content = flags.body;

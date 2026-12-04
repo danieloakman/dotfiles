@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { chmodSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { z } from 'zod';
 import { cachedir } from './env';
@@ -25,10 +25,20 @@ let memoryCache: CachedToken | undefined;
 const SKEW_MS = 60_000;
 const DEFAULT_EXPIRES_S = 3600;
 
+/** Dedicated 0700 dir under XDG cache (do not rely on cachedir() create mode). */
+export function zohoTokenCacheDir(): string {
+	const dir = join(cachedir(), 'zoho');
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	try {
+		chmodSync(dir, 0o700);
+	} catch {
+		/* best-effort on platforms that ignore mode */
+	}
+	return dir;
+}
+
 function cachePath(): string {
-	const dir = cachedir();
-	if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
-	return join(dir, ZOHO_TOKEN_CACHE_NAME);
+	return join(zohoTokenCacheDir(), ZOHO_TOKEN_CACHE_NAME);
 }
 
 function readDiskCache(): CachedToken | undefined {
@@ -42,6 +52,7 @@ function readDiskCache(): CachedToken | undefined {
 }
 
 function writeDiskCache(token: CachedToken): void {
+	zohoTokenCacheDir();
 	const path = cachePath();
 	writeFileSync(path, JSON.stringify(token), { mode: 0o600 });
 	try {
@@ -163,4 +174,14 @@ export async function zohoAuthHeader(): Promise<string> {
 /** Clear in-memory cache (tests). */
 export function clearZohoTokenMemory(): void {
 	memoryCache = undefined;
+}
+
+/** Drop memory + disk token so the next getAccessToken() refreshes. */
+export function clearZohoTokenCache(): void {
+	memoryCache = undefined;
+	try {
+		unlinkSync(cachePath());
+	} catch {
+		/* absent is fine */
+	}
 }
