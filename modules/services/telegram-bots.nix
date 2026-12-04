@@ -186,8 +186,6 @@ let
   orcaBotDir = inst: ".orca/bots/${lib.toLower inst.orca.bot}";
   telegramMsgSkill =
     inputs.telegram-bots.packages.${pkgs.stdenv.hostPlatform.system}.telegram-msg-skill;
-  askDanSkill =
-    inputs.telegram-bots.packages.${pkgs.stdenv.hostPlatform.system}.ask-dan-skill;
 
   brownFamEnabled =
     lib.attrByPath [ "instances" "brown-fam" "enable" ] false cfg;
@@ -305,14 +303,9 @@ in
             (_: inst: lib.nameValuePair
               "${orcaBotDir inst}/skills/telegram-msg/SKILL.md"
               { source = telegramMsgSkill; })
-            orcaInstances
-          // lib.mapAttrs'
-            (_: inst: lib.nameValuePair
-              "${orcaBotDir inst}/skills/ask-dan/SKILL.md"
-              { source = askDanSkill; })
             orcaInstances;
           home.activation.telegramBotsOrcaSkillDirs = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
-            ${lib.concatMapStringsSep "\n" (inst: "mkdir -p \"$HOME/${orcaBotDir inst}/skills/telegram-msg\" \"$HOME/${orcaBotDir inst}/skills/ask-dan\"") (lib.attrValues orcaInstances)}
+            ${lib.concatMapStringsSep "\n" (inst: "mkdir -p \"$HOME/${orcaBotDir inst}/skills/telegram-msg\"") (lib.attrValues orcaInstances)}
           '';
 
           services.telegram-bots = {
