@@ -31,6 +31,7 @@ let
     cp ${./paperless-manage/reference.md} $out/reference.md
     substitute ${./paperless-manage/SKILL.md} $out/SKILL.md \
       --subst-var-by domain ${lib.escapeShellArg cfg.domain} \
+      --subst-var-by port ${lib.escapeShellArg (toString port)} \
       --subst-var-by user ${lib.escapeShellArg user}
   '';
 
