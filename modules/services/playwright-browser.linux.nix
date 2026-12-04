@@ -5,10 +5,7 @@
 #
 # Admin steps (outside this repo):
 # - Tailscale ACL/grant: restrict `svc:<tailscale-service>` to Dan's devices only
-#   (the noVNC session is a logged-in browser; VNC password is the second factor).
-# - sops secret `playwright_vnc_password` (listed in services/secrets.linux.nix) must
-#   exist in secrets/secrets.yaml (`just edit-secrets`), else the Mara rebuild fails.
-#   VNC auth only uses the first 8 characters.
+#   (the noVNC session is a logged-in browser and has no VNC password).
 { config, lib, pkgs, env, ... }:
 let
   cfg = config.my.services.playwright-browser;
@@ -16,14 +13,12 @@ let
   profileDir = "${env.home}/.local/state/playwright/${cfg.profile}";
   cdpEndpoint = "http://127.0.0.1:${toString cfg.cdp-port}";
   novncRoot = "${pkgs.novnc}/share/webapps/novnc";
-  vncPasswordFile = config.sops.secrets.playwright_vnc_password.path;
   novncUrl = "https://${cfg.tailscale-service}.${cfg.tailnet-domain}/vnc.html?autoconnect=true&resize=scale";
   loginScript = pkgs.writeShellApplication {
     name = "playwright-browser-login";
     text = ''
       systemctl --user start playwright-xvfb playwright-chrome playwright-x11vnc playwright-novnc
       echo "Open: ${novncUrl}"
-      echo "VNC password: cat ${vncPasswordFile}"
       xdg-open ${lib.escapeShellArg novncUrl} 2>/dev/null || true
     '';
   };
@@ -136,8 +131,8 @@ in
               "${pkgs.x11vnc}/bin/x11vnc"
               "-display ${display}"
               "-localhost -rfbport ${toString cfg.vnc-port}"
-              "-passwdfile ${lib.escapeShellArg vncPasswordFile}"
-              "-forever -shared -noxdamage -quiet"
+              # No VNC auth by decision: gated by Tailscale only (127.0.0.1 bind + tailscale serve, no Funnel).
+              "-nopw -forever -shared -noxdamage -quiet"
             ];
             Restart = "on-failure";
             RestartSec = 3;
