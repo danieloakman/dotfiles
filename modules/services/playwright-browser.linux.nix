@@ -22,7 +22,9 @@ let
       xdg-open ${lib.escapeShellArg browserUrl} 2>/dev/null || true
     '';
   };
-  resolution = "${toString cfg.width}x${toString cfg.height}";
+  # Chrome's window frame and toolbar sit outside --window-size; with no window manager,
+  # a window-sized screen clips the right-edge profile button. Pad the screen.
+  screenResolution = "${toString (cfg.width + 80)}x${toString (cfg.height + 60)}";
 in
 {
   options.my.services.playwright-browser = {
@@ -37,8 +39,16 @@ in
       default = ":99";
       description = "X display for the virtual screen.";
     };
-    width = lib.mkOption { type = lib.types.ints.positive; default = 1440; };
-    height = lib.mkOption { type = lib.types.ints.positive; default = 900; };
+    width = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 1440;
+      description = "Chrome window width (px); the Xvfb screen is 80px wider.";
+    };
+    height = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 900;
+      description = "Chrome window height (px); the Xvfb screen is 60px taller.";
+    };
     cdp-port = lib.mkOption {
       type = lib.types.port;
       default = 9222;
@@ -91,7 +101,7 @@ in
         playwright-xvfb = {
           Unit.Description = "Xvfb virtual display ${display} for playwright Chrome";
           Service = {
-            ExecStart = "${pkgs.xvfb}/bin/Xvfb ${display} -screen 0 ${resolution}x24 -nolisten tcp";
+            ExecStart = "${pkgs.xvfb}/bin/Xvfb ${display} -screen 0 ${screenResolution}x24 -nolisten tcp";
             Restart = "on-failure";
             RestartSec = 3;
           };
