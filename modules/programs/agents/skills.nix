@@ -70,6 +70,7 @@ in
         # Full dirs so sibling refs resolve (e.g. writing-for-agents → SKILL-MECHANICS.md).
         # write-a-skill was removed upstream; writing-for-agents is the replacement and
         # a dependency of retro.
+        ask-via-telegram = ./ask-via-telegram;
         grilling = mattpocockSkills + "/productivity/grilling";
         retro = mattpocockSkills + "/engineering/retro";
         writing-for-agents = mattpocockSkills + "/productivity/writing-for-agents";
