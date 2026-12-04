@@ -176,14 +176,14 @@ Reports whether the free plan / current token allows Mail REST access.
 			/* ignore */
 		}
 		if (!accRes.ok || isPlanOrPermissionError(accRes.status, accJson)) {
+			const err = summarizeZohoError(accJson, accRes.status);
 			result.accounts = {
 				ok: false,
 				status: accRes.status,
-				error: summarizeZohoError(accJson, accRes.status)
+				error: err
 			};
 			result.verdict = 'blocked';
-			result.note =
-				'Accounts list failed (403/plan/scope). Free plan may block Mail REST, or the refresh token lacks ZohoMail.accounts.READ.';
+			result.note = `Accounts list failed (HTTP ${accRes.status}: ${err}). Likely missing ZohoMail.accounts.READ on the refresh token, wrong Mail DC, or free-plan REST restriction.`;
 			printMailOut(result, flags.table);
 			return;
 		}
