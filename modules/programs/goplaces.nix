@@ -117,7 +117,7 @@ in
       (
         cfg.enable-agent-skill && config.my.programs.agents.enable
       )
-      ./goplaces;
+      ./goplaces-skill;
 
     home-manager.users.${env.user}.home.packages = [ wrappedGoplaces ];
   };

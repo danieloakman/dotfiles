@@ -1,6 +1,8 @@
 ---
 name: goplaces
-description: Search places, resolve locations, and get directions via the goplaces CLI (Google Places + Routes).
+description: >-
+  Search, nearby, autocomplete, resolve, details, directions, route, or photo
+  via the goplaces CLI (Google Places + Routes).
 ---
 
 # goplaces
@@ -26,5 +28,5 @@ goplaces photo places/.../photos/... --max-width 800 --json
 
 - Never pass `--api-key`; the wrapper sets `GOOGLE_PLACES_API_KEY`.
 - Take `place_id` from `search` / `nearby` / `resolve` / `autocomplete` — do not invent ids.
-- `nearby` needs `--lat`/`--lng` (and usually `--radius-m`). `route` needs `--from` and `--to`.
+- `nearby` requires `--lat`, `--lng`, and `--radius-m`. `route` needs `--from` and `--to`.
 - Global: `--json`, `--timeout`, `--no-color`. Per-command flags: run `goplaces <cmd> --help`.

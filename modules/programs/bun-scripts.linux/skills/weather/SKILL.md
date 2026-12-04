@@ -11,14 +11,14 @@ description: Get daily or hourly forecasts via the weather CLI (Open-Meteo; no A
 
 - Prefer **`--json`** for agent use.
 - Pass a place name, or both `--lat` / `--lon` (not mixed with a name).
-- Default: daily, 7 days. `--hourly` defaults to 2 days unless `-d` is set. `-d` is 1–16.
+- Default: daily, 7 days. `-H` / `--hourly` defaults to 2 days unless `-d` is set. `-d` is 1–16.
 
 ## Commands
 
 ```bash
 weather Sydney --json
 weather "Newcastle NSW" -d 3 --json
-weather Sydney --hourly --json          # 2 days of hours
+weather Sydney -H --json                # 2 days of hours (-H / --hourly)
 weather Sydney --hourly -d 1 --json
 weather --lat -34.42 --lon 150.89 -d 5 --json
 ```
