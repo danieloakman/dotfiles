@@ -13,13 +13,13 @@ let
   profileDir = "${env.home}/.local/state/playwright/${cfg.profile}";
   cdpEndpoint = "http://127.0.0.1:${toString cfg.cdp-port}";
   novncRoot = "${pkgs.novnc}/share/webapps/novnc";
-  novncUrl = "https://${cfg.tailscale-service}.${cfg.tailnet-domain}/vnc.html?autoconnect=true&resize=scale";
+  browserUrl = "https://${cfg.tailscale-service}.${cfg.tailnet-domain}/vnc.html?autoconnect=true&resize=scale";
   loginScript = pkgs.writeShellApplication {
     name = "playwright-browser-login";
     text = ''
       systemctl --user start playwright-xvfb playwright-chrome playwright-x11vnc playwright-novnc
-      echo "Open: ${novncUrl}"
-      xdg-open ${lib.escapeShellArg novncUrl} 2>/dev/null || true
+      echo "Open: ${browserUrl}"
+      xdg-open ${lib.escapeShellArg browserUrl} 2>/dev/null || true
     '';
   };
   resolution = "${toString cfg.width}x${toString cfg.height}";
@@ -53,7 +53,7 @@ in
     };
     tailscale-service = lib.mkOption {
       type = lib.types.str;
-      default = "novnc";
+      default = "browser";
       description = "Tailscale service name (https://<name>.<tailnet>.ts.net).";
     };
   };
@@ -159,7 +159,7 @@ in
     my.programs.agents.rules.playwright-browser = lib.mkIf config.my.programs.agents.enable ''
       ## Browser logins (playwright-cli)
       - `PLAYWRIGHT_MCP_CDP_ENDPOINT` points playwright-cli at a long-lived headed Chrome on a virtual display (persistent profile, stays logged in across runs and reboots). Use `playwright-cli` as normal; do not launch your own browser, pass `--isolated`, or delete the profile.
-      - Do not log in to a site with credentials you were not given. If a login, captcha or 2FA step needs a human, stop and send Dan a Telegram message with the noVNC URL ${novncUrl} , say which site and step, (Dan knows the VNC password; never put it in the message), then wait for the reply before continuing (Chrome keeps the page open; re-snapshot after Dan confirms).
+      - Do not log in to a site with credentials you were not given. If a login, captcha or 2FA step needs a human, stop and send Dan a Telegram message with the noVNC URL ${browserUrl} , say which site and step, then wait for the reply before continuing (Chrome keeps the page open; re-snapshot after Dan confirms).
       - If the CDP endpoint is unreachable: `systemctl --user status playwright-chrome playwright-xvfb`.
     '';
   };
