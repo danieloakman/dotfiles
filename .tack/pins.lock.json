@@ -195,9 +195,9 @@
     "type": "github",
     "owner": "danieloakman",
     "repo": "telegram-bots",
-    "rev": "4c30313f1762e41cd2b196bc4715afd6a08989bd",
-    "narHash": "sha256-TGpcViFQGdDbawcus372mIvjLvVOz1Ia1xHwAgGkS4w=",
-    "lastModified": 1796412837
+    "rev": "5c991d55b8a720a277fce2e63b9a2d25b65b408d",
+    "narHash": "sha256-BHfAe849RBz1yCz7/wOv63x2UNSD0HA1bxdzOzNAitc=",
+    "lastModified": 1796416838
   },
   "wrapper-modules": {
     "type": "github",
