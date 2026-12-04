@@ -123,6 +123,11 @@ check-hosts:
       echo
     done
 
+# One-time manual login: ensure headed Chrome + noVNC are up, print the tailnet URL.
+[linux]
+browser-login:
+    playwright-browser-login
+
 # What CI runs locally for this platform (fmt + lint + all host evals).
 ci: fmt-check lint check-hosts
 

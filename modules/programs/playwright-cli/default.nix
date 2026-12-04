@@ -8,7 +8,7 @@
 }:
 let
   cfg = config.my.programs.playwright-cli;
-  playwrightCli = pkgs.callPackage ./_package.nix { };
+  playwrightCli = pkgs.callPackage ./_package.nix { inherit (cfg) cdpEndpoint; };
 
   # Insert a NixOS note before "## Quick start" so agents do not try to install browsers.
   # Column-0 body: writeText would otherwise preserve Nix indentation as Python indent.
@@ -50,6 +50,12 @@ in
     enable = lib.mkEnableOption ''
       Install Playwright CLI (`playwright-cli`) with nixpkgs browsers and an agent skill
     '';
+
+    cdpEndpoint = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "If set, wrap playwright-cli with PLAYWRIGHT_MCP_CDP_ENDPOINT so every caller (any shell, systemd, agents) attaches to that browser.";
+    };
 
     enable-agent-skill = lib.mkEnableOption ''
       Install the playwright-cli skill for AI agents (via my.programs.agents)
