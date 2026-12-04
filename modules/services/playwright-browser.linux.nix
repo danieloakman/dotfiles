@@ -71,6 +71,13 @@ in
       endpoints."tcp:443" = "http://127.0.0.1:${toString cfg.novnc-port}";
     };
 
+    my.services.homepage.services."Remote browser view" = {
+      description = "Agent browser (noVNC)";
+      href = browserUrl;
+      group = "AI";
+      icon = "mdi-monitor";
+    };
+
     home-manager.users.${env.user} = { lib, ... }: {
       home.packages = [ loginScript ];
 
