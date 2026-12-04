@@ -108,10 +108,13 @@ in
           Install.WantedBy = [ "default.target" ];
         };
 
+        # Dependents use Wants+After, not Requires/PartOf: a stop of Xvfb (e.g. from a
+        # switch) would be propagated as a plain stop and never restart them. With Wants they
+        # lose the X connection, exit, and Restart=always revives them (pulling Xvfb back up).
         playwright-chrome = {
           Unit = {
             Description = "Headed Google Chrome (persistent profile, CDP on localhost)";
-            Requires = [ "playwright-xvfb.service" ];
+            Wants = [ "playwright-xvfb.service" ];
             After = [ "playwright-xvfb.service" ];
           };
           Service = {
@@ -140,7 +143,7 @@ in
         playwright-x11vnc = {
           Unit = {
             Description = "x11vnc on ${display} (localhost only)";
-            Requires = [ "playwright-xvfb.service" ];
+            Wants = [ "playwright-xvfb.service" ];
             After = [ "playwright-xvfb.service" ];
           };
           Service = {
@@ -151,7 +154,7 @@ in
               # No VNC auth by decision: gated by Tailscale only (127.0.0.1 bind + tailscale serve, no Funnel).
               "-nopw -forever -shared -noxdamage -quiet"
             ];
-            Restart = "on-failure";
+            Restart = "always";
             RestartSec = 3;
           };
           Install.WantedBy = [ "default.target" ];
@@ -160,12 +163,12 @@ in
         playwright-novnc = {
           Unit = {
             Description = "noVNC web UI (localhost only; published via Tailscale service)";
-            Requires = [ "playwright-x11vnc.service" ];
+            Wants = [ "playwright-x11vnc.service" ];
             After = [ "playwright-x11vnc.service" ];
           };
           Service = {
             ExecStart = "${lib.getExe pkgs.python3Packages.websockify} --web ${novncRoot} 127.0.0.1:${toString cfg.novnc-port} 127.0.0.1:${toString cfg.vnc-port}";
-            Restart = "on-failure";
+            Restart = "always";
             RestartSec = 3;
           };
           Install.WantedBy = [ "default.target" ];
