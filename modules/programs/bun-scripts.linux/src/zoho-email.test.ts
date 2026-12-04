@@ -1,5 +1,16 @@
 import { describe, expect, test as it } from 'bun:test';
-import { buildSearchKey, formatMailTable, summarizeMail, ZOHO_MAIL_SCOPES } from './zoho-email';
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import {
+	assertSafeAttachmentId,
+	buildSearchKey,
+	formatMailTable,
+	requireSendFlag,
+	resolveDownloadPath,
+	summarizeMail,
+	ZOHO_MAIL_SCOPES
+} from './zoho-email';
 
 describe('buildSearchKey', () => {
 	it('wraps free text as content:', () => {
@@ -46,6 +57,34 @@ describe('summarizeMail / formatMailTable', () => {
 	});
 	it('empty', () => {
 		expect(formatMailTable([])).toBe('(no messages)');
+	});
+});
+
+describe('attachment path guards', () => {
+	it('rejects unsafe attachmentId', () => {
+		expect(() => assertSafeAttachmentId('a/../../tmp/pwn')).toThrow(/Invalid attachmentId/);
+		expect(() => assertSafeAttachmentId('../x')).toThrow(/Invalid attachmentId/);
+		expect(() => assertSafeAttachmentId('has space')).toThrow(/Invalid attachmentId/);
+		expect(assertSafeAttachmentId('138907275303090130')).toBe('138907275303090130');
+	});
+	it('keeps -o under cwd', () => {
+		const cwd = mkdtempSync(join(tmpdir(), 'zoho-dl-'));
+		try {
+			expect(resolveDownloadPath('inbox/a.pdf', 'att1', cwd)).toBe(join(cwd, 'inbox/a.pdf'));
+			expect(resolveDownloadPath(undefined, 'att1', cwd)).toBe(join(cwd, 'zoho-att-att1'));
+			expect(() => resolveDownloadPath('../outside', 'att1', cwd)).toThrow(/under cwd/);
+			expect(() => resolveDownloadPath('/etc/passwd', 'att1', cwd)).toThrow(/under cwd/);
+		} finally {
+			rmSync(cwd, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('requireSendFlag', () => {
+	it('allows draft always; send only with --send', () => {
+		expect(() => requireSendFlag('draft', false)).not.toThrow();
+		expect(() => requireSendFlag('send', true)).not.toThrow();
+		expect(() => requireSendFlag('send', false)).toThrow(/without --send/);
 	});
 });
 

@@ -114,8 +114,41 @@ type RecordsResponse = {
 	info?: ListInfo;
 };
 
-function escapeCoql(s: string): string {
-	return s.replace(/'/g, "''");
+const FIELD_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
+const RECORD_ID_RE = /^\d+$/;
+
+/** Escape a literal for COQL single-quoted LIKE patterns (`'`, `\`, `%`, `_`). */
+export function escapeCoqlLiteral(s: string): string {
+	return s.replace(/\\/g, '\\\\').replace(/'/g, "''").replace(/%/g, '\\%').replace(/_/g, '\\_');
+}
+
+/**
+ * Allowlist COQL/API field names. Rejects injection like `id) Contacts where 1=1 --`.
+ * Never interpolate free-form `--fields` into COQL without this.
+ */
+export function parseCoqlFields(raw: string): string[] {
+	const parts = raw
+		.split(',')
+		.map((f) => f.trim())
+		.filter(Boolean);
+	if (!parts.length) throw new Error('Provide at least one field name');
+	for (const f of parts) {
+		if (!FIELD_NAME_RE.test(f)) {
+			throw new Error(
+				`Invalid field name "${f}" (use /^[A-Za-z][A-Za-z0-9_]*$/; no COQL fragments)`
+			);
+		}
+	}
+	return parts;
+}
+
+/** Zoho CRM record ids are numeric; reject path-traversal / other modules. */
+export function parseRecordId(raw: string | undefined): string {
+	const id = (raw ?? '').trim();
+	if (!RECORD_ID_RE.test(id)) {
+		throw new Error(`Invalid record id "${raw ?? ''}" (digits only)`);
+	}
+	return id;
 }
 
 /** Build a cheap COQL word search (uses ZohoCRM.coql.READ + module READ). */
@@ -126,14 +159,11 @@ export function buildSearchCoql(
 	limit: number
 ): string {
 	const api = MODULE_API[module];
-	const q = escapeCoql(word.trim());
-	if (!q) throw new Error('Provide a search word');
+	const trimmed = word.trim();
+	if (!trimmed) throw new Error('Provide a search word');
+	const q = escapeCoqlLiteral(trimmed);
+	const select = parseCoqlFields(fields).join(', ');
 	const where = SEARCH_FIELDS[module].map((f) => `${f} like '%${q}%'`).join(' or ');
-	const select = fields
-		.split(',')
-		.map((f) => f.trim())
-		.filter(Boolean)
-		.join(', ');
 	const lim = Math.min(Math.max(1, limit), 200);
 	return `select ${select} from ${api} where ${where} limit ${lim}`;
 }
@@ -143,9 +173,10 @@ async function listRecords(
 	opts: { fields: string; page: number; perPage: number; pageToken?: string }
 ): Promise<RecordsResponse> {
 	const api = MODULE_API[module];
+	const fields = parseCoqlFields(opts.fields).join(',');
 	return zohoJson<RecordsResponse>(crmBase(), api, {
 		query: {
-			fields: opts.fields,
+			fields,
 			per_page: opts.perPage,
 			page: opts.pageToken ? undefined : opts.page,
 			page_token: opts.pageToken || undefined
@@ -154,8 +185,10 @@ async function listRecords(
 }
 
 async function getRecord(module: CrmModule, id: string, fields: string): Promise<RecordsResponse> {
-	return zohoJson<RecordsResponse>(crmBase(), `${MODULE_API[module]}/${id}`, {
-		query: { fields }
+	const safeId = parseRecordId(id);
+	const fieldList = parseCoqlFields(fields).join(',');
+	return zohoJson<RecordsResponse>(crmBase(), `${MODULE_API[module]}/${safeId}`, {
+		query: { fields: fieldList }
 	});
 }
 
@@ -184,9 +217,10 @@ async function updateRecord(
 	id: string,
 	data: Record<string, unknown>
 ): Promise<unknown> {
-	return zohoJson(crmBase(), `${MODULE_API[module]}/${id}`, {
+	const safeId = parseRecordId(id);
+	return zohoJson(crmBase(), `${MODULE_API[module]}/${safeId}`, {
 		method: 'PUT',
-		body: { data: [{ ...data, id }] }
+		body: { data: [{ ...data, id: safeId }] }
 	});
 }
 
@@ -303,10 +337,15 @@ Options
 	);
 	if (flags.help) showHelp(0);
 	const module = parseModule(input[0]);
-	const id = input[1]?.trim();
-	if (!id) {
-		showHelp(1);
-		exit('Provide a record id');
+	let id: string;
+	try {
+		id = parseRecordId(input[1]);
+	} catch (err) {
+		if (!input[1]?.trim()) {
+			showHelp(1);
+			exit('Provide a record id');
+		}
+		exit(err instanceof Error ? err.message : String(err));
 	}
 	const fields = flags.fields || DEFAULT_FIELDS[module];
 	await wrap('get', async () => {
@@ -372,10 +411,15 @@ Options
 	);
 	if (flags.help) showHelp(0);
 	const module = parseModule(input[0]);
-	const id = input[1]?.trim();
-	if (!id) {
-		showHelp(1);
-		exit('Provide a record id');
+	let id: string;
+	try {
+		id = parseRecordId(input[1]);
+	} catch (err) {
+		if (!input[1]?.trim()) {
+			showHelp(1);
+			exit('Provide a record id');
+		}
+		exit(err instanceof Error ? err.message : String(err));
 	}
 	let data: Record<string, unknown>;
 	try {

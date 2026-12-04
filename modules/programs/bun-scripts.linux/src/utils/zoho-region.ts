@@ -15,5 +15,5 @@ export const ZOHO_PASS_PATHS = {
 	refreshToken: 'api_keys/lensofbrown/zoho/refresh_token'
 } as const;
 
-/** Access-token cache file name under XDG cache (mode 0600). */
+/** Access-token cache file name under XDG cache `zoho/` (dir 0700, file 0600). */
 export const ZOHO_TOKEN_CACHE_NAME = 'zoho-access-token.json';
