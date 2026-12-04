@@ -13,6 +13,17 @@ let
   cursorAgentExe = lib.getExe config.my.programs.cursor.agent.apiKeyPackage;
   dotfilesDir = "${env.home}/repos/personal/dotfiles";
 
+  manageBin = "/run/current-system/sw/bin/paperless-manage";
+  # Read-only subcommands only; no wildcards on anything that can write.
+  readOnlyManageCmds = [
+    "help"
+    "help *"
+    "document_sanity_checker"
+    "document_sanity_checker --no-progress-bar"
+    "showmigrations"
+    "showmigrations --plan"
+  ];
+
   paperlessManageSkill = pkgs.runCommand "paperless-manage-skill" { } ''
     mkdir -p $out
     cp ${./paperless-manage/reference.md} $out/reference.md
@@ -213,6 +224,18 @@ in
       services.gotenberg.port = 18765;
 
       users.users.${user}.extraGroups = [ "storage" ];
+
+      # Passwordless read-only paperless-manage for the user bots run as.
+      security.sudo.extraRules = [{
+        users = [ env.user ];
+        runAs = "${user}:${user}";
+        commands = map
+          (args: {
+            command = "${manageBin} ${args}";
+            options = [ "NOPASSWD" ];
+          })
+          readOnlyManageCmds;
+      }];
 
       services.tailscale.serve.services.paperless = {
         endpoints."tcp:443" = "http://${hostname}:${toString port}";

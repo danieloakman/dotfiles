@@ -27,13 +27,20 @@ paperless-manage help
 paperless-manage help <subcommand>
 ```
 
-**If** you see `Permission denied` on
-`/var/lib/paperless/nixos-paperless-secret-key.env`, the wrapper sourced the key
-as your user before dropping to `paperless`. Re-run as the service user:
+The wrapper aborts ("must be run as root or user paperless") for other users.
+Run it as the service user via sudo:
 
 ```bash
-sudo -u paperless -g paperless paperless-manage <subcommand> [args...]
+sudo -n -u @user@ -g @user@ paperless-manage <subcommand> [args...]
 ```
+
+Without a password (`sudo -n`), only these read-only forms are allowed for the
+login user (see `security.sudo.extraRules` in the module); anything else prompts
+for a password and fails, so ask the user to run it:
+
+- `help`, `help <subcommand>`
+- `document_sanity_checker` (optionally `--no-progress-bar`)
+- `showmigrations` (optionally `--plan`)
 
 Must run on the host where Paperless is enabled. Do not invent Docker
 `compose exec` paths for this install.
