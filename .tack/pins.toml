@@ -124,7 +124,7 @@ url = "github:modem-dev/hunk"
 follows = { nixpkgs = "nixpkgs", bun2nix = "bun2nix" }
 
 [inputs.telegram-bots]
-url = "github:danieloakman/telegram-bots?rev=4c30313f1762e41cd2b196bc4715afd6a08989bd"
+url = "github:danieloakman/telegram-bots?rev=139a067ebb5e6e73c2449cbb2a18f83f9e42796f"
 follows = { nixpkgs = "nixpkgs", flake-utils = "flake-utils" }
 
 [inputs.grok-bot]
