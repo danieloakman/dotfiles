@@ -93,9 +93,17 @@ let
   );
 in
 {
-  options.my.programs.goplaces.enable = lib.mkEnableOption ''
-    Install wrapped `goplaces` (Google Places API CLI) with GOOGLE_PLACES_API_KEY injected
-  '';
+  options.my.programs.goplaces = {
+    enable = lib.mkEnableOption ''
+      Install wrapped `goplaces` (Google Places API CLI) with GOOGLE_PLACES_API_KEY injected
+    '';
+
+    enable-agent-skill = lib.mkEnableOption ''
+      Install the goplaces skill for AI agents (via my.programs.agents)
+    '' // {
+      default = true;
+    };
+  };
 
   config = lib.mkIf cfg.enable {
     assertions = [
@@ -104,6 +112,12 @@ in
         message = "my.programs.goplaces.enable on Linux requires the google_places_api_key sops secret.";
       }
     ];
+
+    my.programs.agents.skill-dirs.goplaces = lib.mkIf
+      (
+        cfg.enable-agent-skill && config.my.programs.agents.enable
+      )
+      ./goplaces-skill;
 
     home-manager.users.${env.user}.home.packages = [ wrappedGoplaces ];
   };
