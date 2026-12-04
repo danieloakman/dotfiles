@@ -324,8 +324,8 @@ in
                 # Non-orca instances use the CLI for `ask --async --wake-bot` handoffs.
                 extraEnvironment = inst.extraEnvironment
                   // lib.optionalAttrs (inst.orca == null) {
-                    TELEGRAM_BOTS_ORCA_CLI = lib.getExe orcaCliPackage;
-                  };
+                  TELEGRAM_BOTS_ORCA_CLI = lib.getExe orcaCliPackage;
+                };
                 inherit (inst) defaultCommand callbackCommand orca;
                 inherit (inst) commands;
               })
