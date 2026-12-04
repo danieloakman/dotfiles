@@ -179,7 +179,7 @@ in
     my.programs.agents.rules.playwright-browser = lib.mkIf config.my.programs.agents.enable ''
       ## Browser logins (playwright-cli)
       - `PLAYWRIGHT_MCP_CDP_ENDPOINT` points playwright-cli at a long-lived headed Chrome on a virtual display (persistent profile, stays logged in across runs and reboots). Use `playwright-cli` as normal; do not launch your own browser, pass `--isolated`, or delete the profile.
-      - Do not log in to a site with credentials you were not given. If a login, captcha or 2FA step needs a human, stop and send Dan a Telegram message with the noVNC URL ${browserUrl} , say which site and step, then wait for the reply before continuing (Chrome keeps the page open; re-snapshot after Dan confirms).
+      - Do not log in to a site with credentials you were not given. If a login, captcha or 2FA step needs a human, stop and use the ask-dan skill (`telegram-bots --instance agent ask --choice done=Solved --choice cancel=Skip --timeout 1800 ...`) with the noVNC URL ${browserUrl} , the site and the step. Wait for the answer, then continue (Chrome keeps the page open; re-snapshot after Dan answers `done`). On timeout or `cancel`, stop and report.
       - If the CDP endpoint is unreachable: `systemctl --user status playwright-chrome playwright-xvfb`.
     '';
   };
