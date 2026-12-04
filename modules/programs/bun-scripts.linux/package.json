@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "postinstall": "bun2nix -o _bun.nix",
-    "build": "NODE_ENV=production bun build --target bun --outdir dist --entry-naming=[name].[ext] --minify src/*.ts --external=playwright-core --external=@playwright/test",
+    "build": "NODE_ENV=production bun build --target bun --outdir dist --entry-naming=[name].[ext] --minify $(find src -maxdepth 1 -name '*.ts' ! -name '*.test.ts' | sort) --external=playwright-core --external=@playwright/test",
     "upgrade-interactive": "bunx npm-check-updates -i",
     "format": "prettier --write ./src",
     "lint": "prettier --check ./src",
@@ -58,6 +58,8 @@
     "nwt": "dist/nwt.js",
     "move-mouse": "dist/move-mouse.js",
     "passs": "dist/passs.js",
-    "weather": "dist/weather.js"
+    "weather": "dist/weather.js",
+    "zoho-crm": "dist/zoho-crm.js",
+    "zoho-email": "dist/zoho-email.js"
   }
 }
