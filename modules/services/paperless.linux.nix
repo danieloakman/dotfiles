@@ -14,10 +14,12 @@ let
   dotfilesDir = "${env.home}/repos/personal/dotfiles";
 
   manageBin = "/run/current-system/sw/bin/paperless-manage";
-  # Read-only subcommands only; no wildcards on anything that can write.
+  # Exact argument strings only (sudoers matches args literally); no wildcards,
+  # since Django global options (--settings, --pythonpath) would allow code exec.
   readOnlyManageCmds = [
     "help"
-    "help *"
+    "help document_sanity_checker"
+    "help showmigrations"
     "document_sanity_checker"
     "document_sanity_checker --no-progress-bar"
     "showmigrations"

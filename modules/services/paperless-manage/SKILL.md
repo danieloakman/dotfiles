@@ -34,13 +34,15 @@ Run it as the service user via sudo:
 sudo -n -u @user@ -g @user@ paperless-manage <subcommand> [args...]
 ```
 
-Without a password (`sudo -n`), only these read-only forms are allowed for the
-login user (see `security.sudo.extraRules` in the module); anything else prompts
-for a password and fails, so ask the user to run it:
+Without a password, only these exact forms work for the login user (rule:
+`security.sudo.extraRules` in the module). No extra flags or arguments are
+accepted; anything else prompts for a password and fails, so ask the user to
+run it:
 
-- `help`, `help <subcommand>`
-- `document_sanity_checker` (optionally `--no-progress-bar`)
-- `showmigrations` (optionally `--plan`)
+- `help`
+- `help document_sanity_checker`, `help showmigrations`
+- `document_sanity_checker`, `document_sanity_checker --no-progress-bar`
+- `showmigrations`, `showmigrations --plan`
 
 Must run on the host where Paperless is enabled. Do not invent Docker
 `compose exec` paths for this install.
