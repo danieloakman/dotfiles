@@ -32,7 +32,7 @@ telegram-bots --instance agent answer "$id" [--wait <secs>]
 ```
 
 - `--choice key=Label`: repeatable. With choices only a button press answers.
-- Without `--choice` (free text), the user answers with Telegram's Reply on the ask message; the DM says so. Async asks accept nothing else. A blocking free-text ask also accepts `/a <answer>` (latest open one); other bare messages are ignored.
+- Without `--choice` (free text), the user answers ONLY with a direct Telegram Reply to the ask message; the DM says so. Other messages are ignored.
 - `--timeout <secs>`: default 600. Set it to how long the answer stays useful; async asks can use hours (e.g. 86400).
 - `--wake-bot <bot>` (async only): when the ask is answered, cancelled or expires, the daemon also sends that Orca bot a plain handoff `[telegram agent ask=<id> status=<status>]` followed by the key or text. Without it you must poll.
 - Goes to `chatIds[0]` of the instance; override with `--chat-id` or `TELEGRAM_BOTS_CHAT_ID`.
