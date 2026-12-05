@@ -47,7 +47,7 @@ let
   descriptions = {
     anicraft = "Animate-like 2D vector animation studio.";
     cadcraft = "AutoCAD-style 2D CAD.";
-    craft-anything = "Router for the ArtCraft suite of creative apps.";
+    craft-anything = "Reverse-engineer and rebuild websites, apps, or games (ArtCraft).";
     deckcraft = "PowerPoint-like presentation decks.";
     designcraft = "InDesign-style page layout.";
     effectcraft = "Motion graphics, compositing and VFX.";
@@ -76,6 +76,10 @@ let
       python3 ${../set-skill-frontmatter.py} "$out/SKILL.md" ${lib.escapeShellArg descriptions.${name}}
     '';
 
+  descriptionsMatch = lib.assertMsg
+    (lib.sort lib.lessThan skillNames == lib.sort lib.lessThan (lib.attrNames descriptions))
+    "artcraft skills: skillNames and descriptions must list the same skills";
+
   enabled = lib.filter (name: cfg.${name}.enable) skillNames;
 in
 
@@ -84,7 +88,7 @@ in
     enable = lib.mkEnableOption "the ${name} agent skill from artcraft-skills";
   });
 
-  config = lib.mkIf config.my.programs.agents.enable {
+  config = lib.mkIf (descriptionsMatch && config.my.programs.agents.enable) {
     my.programs.agents.skill-dirs = lib.genAttrs enabled mkSkill;
   };
 }

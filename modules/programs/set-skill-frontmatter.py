@@ -1,7 +1,8 @@
 """Usage: set-skill-frontmatter.py SKILL.md [DESCRIPTION]
 
 Force `disable-model-invocation: true` in the YAML frontmatter and, when
-DESCRIPTION is given, replace `description` (including multi-line values).
+DESCRIPTION is given, replace `description` (including multi-line values). Assumes flat Claude skill frontmatter
+(name/description/disable-model-invocation); nested YAML is not handled.
 """
 import json
 import re
