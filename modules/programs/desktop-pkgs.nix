@@ -16,6 +16,7 @@ in
         discord
         zoom-us
         slack
+        telegram-desktop
         spotify
         vlc # For video playback
         # gimp
@@ -49,6 +50,7 @@ in
       homebrew.casks = [
         "slack"
         "spotify"
+        "telegram"
         "vivaldi"
         "zoom"
       ];
