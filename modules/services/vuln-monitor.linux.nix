@@ -188,7 +188,7 @@ let
       }
 
       ignore_add() {
-        local src=$1 new cur
+        local src=$1 new
         new=$(cat)
         init_dirs
         exec 8>"$USER_DIR/.ignored.lock"

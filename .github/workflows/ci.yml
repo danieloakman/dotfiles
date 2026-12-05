@@ -34,6 +34,9 @@ jobs:
             trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs= srid.cachix.org-1:MTQ6ksbfz3LBMmjyPh0PLmos+1x+CdtJxA/J2W+PQxI= noctalia.cachix.org-1:pCOR47nnMEo5thcxNDtzWpOxNFQsBRglJzxWPp3dkU4=
       - name: Evaluate ${{ matrix.host }}
         run: nix shell nixpkgs#just -c just check-host ${{ matrix.host }}
+      - name: Build vuln-monitor scripts (shellcheck)
+        if: matrix.host == 'mara'
+        run: nix shell nixpkgs#just -c just check-vuln-monitor
 
   nix-darwin:
     # macos-14 retired 2026-11-02; use arm64 macos-15 (same M1 class).
