@@ -35,6 +35,8 @@ in
         linux = {
           my = {
             programs = {
+              # Chromecast CLI; casting is LAN-local (Mara / Akatosh / Azura).
+              catt.enable = lib.mkDefault true;
               rtk.enable = lib.mkDefault true;
               artcraft.enable = lib.mkDefault true;
               artcraft.skills = {
