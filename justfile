@@ -101,6 +101,19 @@ check-host *host:
     nix eval --raw ".#darwinConfigurations.${host}.system.drvPath"
     echo
 
+# Build the vuln-monitor shell scripts (writeShellApplication runs shellcheck at build time, which eval does not).
+[linux]
+check-vuln-monitor:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    drv=$(nix eval --raw '.#nixosConfigurations.mara.config.systemd.services.vuln-monitor.serviceConfig.ExecStart' \
+      --apply 'x: builtins.head (builtins.attrNames (builtins.getContext x))' | sed 's/^!.*!//')
+    nix-store --realise "$drv" >/dev/null
+    drv=$(nix eval --raw '.#nixosConfigurations.mara.config.systemd.services.vuln-monitor-feeds.serviceConfig.ExecStart' \
+      --apply 'x: builtins.head (builtins.attrNames (builtins.getContext x))' | sed 's/^!.*!//')
+    nix-store --realise "$drv" >/dev/null
+    echo "vuln-monitor scripts build OK"
+
 # Evaluate every Linux host (drvPath only; no build). Used by CI.
 [linux]
 check-hosts:
