@@ -21,7 +21,7 @@ description: >-
 
 ## CRM (`zoho-crm`)
 
-Modules: `leads`, `contacts`, `accounts`, `deals` only (free edition). Keep calls cheap: narrow `--fields`; raise `--max` sparingly (5000 credits/day). `search` uses **COQL** (`ZohoCRM.coql.READ`), not `/search`.
+Modules: `leads`, `contacts`, `accounts`, `deals` only (free edition; no custom modules/fields). Keep calls cheap: narrow `--fields`; raise `--max` sparingly (5000 credits/day). `search` uses **COQL** (`ZohoCRM.coql.READ`), not `/search` (that needs `ZohoSearch.securesearch.READ`).
 
 ```bash
 zoho-crm list leads -m 10
@@ -49,11 +49,13 @@ zoho-crm get accounts <id>
 
 ## Mail (`zoho-email`)
 
-Verified on free plan: probe ok; list/read/draft work; `send` unexercised. Scopes: `ZohoMail.accounts.READ,ZohoMail.folders.READ,ZohoMail.messages.READ,ZohoMail.messages.CREATE`. REST only (no IMAP/POP/SMTP). Attachments: list metadata, then download to disk — never paste binary into chat.
+Verified on free plan: `zoho-email probe` returns `"verdict":"ok"`; list/read/draft work; `send` unexercised. Scopes: `ZohoMail.accounts.READ,ZohoMail.folders.READ,ZohoMail.messages.READ,ZohoMail.messages.CREATE`. REST only (no IMAP/POP/SMTP). Attachments: list metadata, then download to disk — never paste binary into chat.
 
 ```bash
 zoho-email probe
 ```
+
+Read-only: accounts list + folders list. Distinguishes OK vs plan/permission/scope failure.
 
 ```bash
 zoho-email folders
