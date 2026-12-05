@@ -193,15 +193,16 @@ let
         init_dirs
         exec 8>"$USER_DIR/.ignored.lock"
         flock 8
-        cur='[]'
-        if [ -s "$IGNORED" ]; then cur=$(cat "$IGNORED"); fi
-        jq -c --argjson cur "$cur" --arg src "$src" --arg at "$(now)" '
-          ($cur | map(.key)) as $have
-          | $cur + [ .[] | select(.key as $k | $have | index($k) | not)
-                     | {key, reason: (.reason // ""), source: $src, at: $at} ]
+        if [ ! -s "$IGNORED" ]; then echo '[]' >"$IGNORED"; fi
+        # Only well-formed string keys are persisted; file goes via --slurpfile (no ARG_MAX).
+        jq -c --slurpfile cur "$IGNORED" --arg src "$src" --arg at "$(now)" '
+          ($cur[0] | map(.key)) as $have
+          | $cur[0] + [ .[] | select((.key | type) == "string" and (.key | length) <= 300)
+                     | select(.key as $k | $have | index($k) | not)
+                     | {key, reason: ((.reason // "") | tostring | .[:300]), source: $src, at: $at} ]
         ' <<<"$new" >"$IGNORED.tmp"
         mv "$IGNORED.tmp" "$IGNORED"
-        chmod 0644 "$IGNORED"
+        chmod 0600 "$IGNORED"
         own "$IGNORED" "$USER_DIR/.ignored.lock"
         exec 8>&-
       }
@@ -220,7 +221,7 @@ let
         jq -c --arg id "$id" --arg at "$(now)" --arg text "$text" \
           '. + {id: $id, created: $at, state: "open", text: $text}' <<<"$payload" >"$file.tmp"
         mv "$file.tmp" "$file"
-        chmod 0644 "$file"
+        chmod 0600 "$file"
         own "$file"
         if mid=$(tg_post --button "Create GH Issue=vm:i:$id" --button "Ignore=vm:x:$id" "$text"); then
           jq -c --arg m "$mid" '. + {message_id: $m}' "$file" >"$file.tmp" && mv "$file.tmp" "$file"
@@ -551,15 +552,21 @@ let
       pr_url=$(jq -r '.pr_url // empty' <<<"$verdict_json")
       log "verdict=$verdict pr_url=''${pr_url:-none} summary=$(printf '%s' "$summary" | head -c 200)"
 
-      # Per-item agent calls: items not "affected" are auto-ignored with their reason.
+      # Agent output is advisory: auto-ignore only items it explicitly marks
+      # status == "not_affected" (and that exist in the inbox). Missing or invalid
+      # status, or a top-level verdict alone, never ignores anything.
       agent_items=$(jq -c '[.items // [] | .[] | select(.key)]' <<<"$verdict_json")
-      if [ "$verdict" = not_affected ]; then
-        not_aff=$(jq -c --arg r "$summary" '[.items[] | {key, reason: ("agent: " + $r)}]' "$INBOX")
-      else
-        not_aff=$(jq -c '[.[] | select(.status != "affected") | {key, reason: ("agent: " + (.reason // "not affected"))}]' <<<"$agent_items")
-      fi
+      not_aff=$(jq -c --slurpfile inbox "$INBOX" '
+        ($inbox[0].items | map(.key)) as $valid
+        | [ .[] | select(.status == "not_affected" and (.key as $k | $valid | index($k)))
+            | {key, reason: ("agent: " + ((.reason // "") | tostring | .[:200]))} ]
+      ' <<<"$agent_items")
       if [ "$(jq 'length' <<<"$not_aff")" -gt 0 ] && [ "$KIND" = vulnix ]; then
         "$ALERT" ignore triage-agent <<<"$not_aff"
+      fi
+      # Feeds suppression is not persisted (feeds-seen dedupes), so the verdict may suppress.
+      if [ "$KIND" = feeds ] && [ "$verdict" = not_affected ]; then
+        not_aff=$(jq -c '[.items[] | {key, reason: "feeds verdict"}]' "$INBOX")
       fi
       SUPPRESSED=$((SUPPRESSED + $(jq 'length' <<<"$not_aff")))
 
@@ -573,6 +580,11 @@ let
       if [ "$(jq 'length' <<<"$alert_items")" -eq 0 ]; then
         log "suppressing Telegram: $summary"
         exit 0
+      fi
+      # Items remain unconfirmed: a bare not_affected verdict must not hide them.
+      if [ "$verdict" = not_affected ]; then
+        verdict=needs_review
+        summary="Agent verdict not_affected but not every item was explicitly marked: $summary"
       fi
 
       hosts=$(jq -r --argjson av "$agent_items" '

@@ -4,8 +4,7 @@
 For each vulnix inbox item decide, per flake host, whether the package is in
 the host's derivation closure (evaluate only; nothing is built) and whether any
 version present there falls inside an NVD affected range. Items that are in no
-host closure, or whose pinned version is outside every NVD range (or already fixed per the
-advisory text), are marked
+host closure, or whose pinned version is outside every NVD range, are marked
 `suppress`; the rest are `candidate` and left to the triage agent.
 
 Usage: prefilter.py INBOX WORKTREE CACHE_DIR OUT
@@ -70,14 +69,6 @@ def ranges_for(nvd, pname):
                         "ee": m.get("versionEndExcluding"),
                     }
                 )
-    if out and any(r["si"] or r["se"] for r in out):
-        # NVD lists maintenance branches (3.11.x, 3.12.x...) next to an unbounded
-        # "<3.10.21" entry; treat the latter as starting at its branch (3.10.0)
-        # so it does not cover unrelated older series (python 2.7).
-        for r in out:
-            end = r["ei"] or r["ee"]
-            if end and not (r["si"] or r["se"]) and r["version"] in ("*", "-"):
-                r["si"] = ".".join(re.findall(r"\d+", end)[:2] + ["0"])
     return out or None
 
 
@@ -142,9 +133,15 @@ def versions_in(names, pname):
 _last_nvd = [0.0]
 
 
+CVE_RE = re.compile(r"CVE-\d{4}-\d{4,}")
+NVD_TTL = 7 * 86400
+
+
 def nvd(cve, cache_dir):
+    if not CVE_RE.fullmatch(cve or ""):
+        return None
     path = os.path.join(cache_dir, "nvd", f"{cve}.json")
-    if os.path.exists(path):
+    if os.path.exists(path) and time.time() - os.path.getmtime(path) < NVD_TTL:
         return json.load(open(path))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     headers = {"User-Agent": "vuln-monitor-prefilter/1.0"}
@@ -180,8 +177,8 @@ def description(nvd_doc):
 
 
 def fixed_hint(desc, version):
-    """NVD cpe data often lags the prose; detect 'before X' text the pinned version already meets."""
-    if re.search(r"through|up to|and earlier|and prior|<=", desc, re.I):
+    """Advisory prose suggesting the pinned version is fixed. Hint for the agent only; never suppresses."""
+    if re.search(r"through|up to|and earlier|and prior|<=|regression|reintroduc|introduced", desc, re.I):
         return None
     for bound in re.findall(r"(?:before|prior to|earlier than|fixed in)\s+(?:version\s+)?v?(\d+(?:\.\d+)+)", desc, re.I):
         if vtuple(bound)[:1] == vtuple(version)[:1] and vcmp(version, bound) >= 0:
@@ -189,30 +186,52 @@ def fixed_hint(desc, version):
     return None
 
 
+def python2_only_ranges(pname, version, rs):
+    """Denylist: CPython 3.x CVEs are listed in NVD as "<3.10.21" etc, which text-matches python 2.7.
+
+    Only for python 2.x, keep ranges that explicitly start at/below 2.x (or exact); drop
+    ranges with no lower bound or a lower bound >= 3.
+    """
+    if pname != "python" or not version.startswith("2."):
+        return rs
+    keep = []
+    for r in rs:
+        if r["version"] not in ("*", "-"):
+            keep.append(r)
+            continue
+        lo = r["si"] or r["se"]
+        if lo and vtuple(lo)[:1] <= (2,):
+            keep.append(r)
+    return keep
+
+
 def classify(item, closures, cache_dir):
     pname = item["pname"]
     version = item["name"][len(pname) + 1 :] if item["name"].startswith(pname + "-") else ""
-    # Exact derivation vulnix flagged; other versions of the pname are informational only.
     hosts = sorted(h for h, names in closures.items() if item["name"] in names)
     others = {h: [v for v in versions_in(names, pname) if v != version] for h, names in closures.items()}
     base = {"key": item["key"], "version": version, "other_versions": {h: v for h, v in others.items() if v}}
-    if not hosts:
-        return {**base, "status": "suppress", "hosts": [], "reason": f"{item['name']} is not in any host closure ({', '.join(closures)})"}
     data = nvd(item["cve"], cache_dir)
     desc = description(data)
     base["description"] = desc[:400]
+    if not hosts:
+        # Live scan vs flake evals can drift (unswitched bump, rename): fail open, never ignore.
+        return {**base, "status": "candidate", "hosts": [], "range": "unknown",
+                "reason": f"{item['name']} not found in flake host evals (live system may differ); agent must check"}
     rs = ranges_for(data, pname) if data else None
     if rs is None or not version:
         return {**base, "status": "candidate", "hosts": hosts, "range": "unknown",
                 "reason": "no usable NVD version ranges for this product"}
-    shown = "; ".join(fmt_range(r) for r in rs[:6])
+    rs = python2_only_ranges(pname, version, rs)
+    shown = "; ".join(fmt_range(r) for r in rs[:6]) or "no range applies to python 2.x"
     if not any(in_range(version, r) for r in rs):
         return {**base, "status": "suppress", "hosts": [], "range": "out",
                 "reason": f"{version} outside every NVD affected range ({shown})"}
+    out = {**base, "status": "candidate", "hosts": hosts, "range": "in", "reason": f"{version} in NVD range ({shown})"}
     hint = fixed_hint(desc, version)
     if hint:
-        return {**base, "status": "suppress", "hosts": [], "range": "in", "reason": f"already fixed: {hint}"}
-    return {**base, "status": "candidate", "hosts": hosts, "range": "in", "reason": f"{version} in NVD range ({shown})"}
+        out["desc_hint"] = hint
+    return out
 
 
 def nixpkgs_pin(worktree):

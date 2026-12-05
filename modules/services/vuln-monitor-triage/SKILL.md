@@ -55,11 +55,12 @@ Every vulnix item must be tied to **hosts actually defined in this flake**
 (NixOS `mara`, `akatosh`, `azura`; `installer` is the live ISO, ignore it;
 darwin `boethiah` cannot be evaluated on linux, say so rather than guess).
 
-The wrapper already ran a deterministic prefilter before you. Items that are in
-no host closure, outside every NVD range, or fixed per the advisory text were
-auto-ignored and **are not in your inbox**. Each remaining item carries
+The wrapper already ran a deterministic prefilter before you. Items whose
+flagged version is outside every NVD range were auto-ignored and **are not in
+your inbox**. Items not found in the flake host evals are *kept* (the live system
+may differ from `origin/main`): confirm them yourself. Each remaining item carries
 `prefilter` evidence: `hosts` (hosts whose derivation closure holds that exact
-`name`), `version`, `range`, `reason`, `description`, `other_versions`. The
+`name`), `version`, `range`, `reason`, `description`, `desc_hint` (advisory prose suggesting a fix; a hint, verify it), `other_versions`. The
 inbox also has `nixpkgs`, `hosts_checked`, `hosts_unchecked` and `closure_note`
 (the derivation closure is a superset of the runtime closure).
 
@@ -88,8 +89,8 @@ For each remaining item decide `affected` or `not_affected`, checking in order:
 
 Put the call for **every** item in `items` with `status` (`affected` or
 `not_affected`), `hosts` (hosts truly affected, `[]` if none) and a one-line
-`reason`. The wrapper auto-ignores every `not_affected` item with that reason and
-alerts only on `affected` ones, adding hosts and the nixpkgs pin date to the alert.
+`reason`. The wrapper auto-ignores every item you explicitly mark `not_affected` (missing or invalid `status` is treated
+as affected) and alerts on the rest, adding hosts and the nixpkgs pin date to the alert.
 If every item is `not_affected`, the verdict is `not_affected`.
 
 ## Verdicts

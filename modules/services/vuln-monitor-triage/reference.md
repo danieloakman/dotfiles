@@ -44,11 +44,13 @@ those settings hold and the host is glibc NixOS.
   only host the scan runs on, so runtime membership there is certain; for other
   hosts the derivation closure is a superset of runtime.
 
-Known false-positive classes (all handled by the prefilter, listed for judgement):
+Known false-positive classes (listed for judgement):
 
-- `python-2.7.x` matched by CVEs that only affect CPython 3.10+ (vulnix matches
-  by product name; NVD lists maintenance branches).
-- ffmpeg CVEs whose advisory says "9.x before 9.0.2" while the cpe says `<= 9.0.2`.
+- `python-2.7.x` matched by CVEs that only affect CPython 3.x (prefilter denylist:
+  python 2.x ignores NVD ranges with no explicit 2.x start). Other products are
+  never range-rewritten.
+- ffmpeg CVEs whose advisory says "9.x before 9.0.2" while the cpe says `<= 9.0.2`
+  (prefilter only hints via `desc_hint`; the agent decides).
 - ffmpeg hardware encoders (videotoolbox on macOS, qsv, vaapi/vulkan/v4l2 only
   if the package build enables them) and 32-bit-only overflows on x86_64.
 
