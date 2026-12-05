@@ -6,15 +6,14 @@ let
   gtasksApiSkill = ./skills/gtasks-api;
   gcalApiSkill = ./skills/gcal-api;
   weatherSkill = ./skills/weather;
-  zohoCrmSkill = ./skills/zoho-crm;
-  zohoEmailSkill = ./skills/zoho-email;
+  zohoSkill = ./skills/zoho;
 in
 {
   options.my.programs.bun-scripts = {
     enable = lib.mkEnableOption "Enable the bun-scripts package";
 
     enable-agent-skill = lib.mkEnableOption ''
-      Install the gmail-api, gtasks-api, gcal-api, weather, zoho-crm and zoho-email skills for AI agents (via my.programs.agents)
+      Install the gmail-api, gtasks-api, gcal-api, weather, and zoho skills for AI agents (via my.programs.agents)
     '' // {
       default = true;
     };
@@ -55,18 +54,11 @@ in
       )
       weatherSkill;
 
-    my.programs.agents.skill-dirs.zoho-crm = lib.mkIf
+    my.programs.agents.skill-dirs.zoho = lib.mkIf
       (
         config.my.programs.bun-scripts.enable-agent-skill
         && config.my.programs.agents.enable
       )
-      zohoCrmSkill;
-
-    my.programs.agents.skill-dirs.zoho-email = lib.mkIf
-      (
-        config.my.programs.bun-scripts.enable-agent-skill
-        && config.my.programs.agents.enable
-      )
-      zohoEmailSkill;
+      zohoSkill;
   };
 }
