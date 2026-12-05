@@ -25,6 +25,7 @@ stdout. The systemd wrapper parses that line and decides Telegram / PR follow-up
 | `VULN_WORKTREE` | Isolated git worktree (detached at `origin/main` for triage) |
 | `VULN_BRANCH` | Branch name to create **only** for an `easy_fix` PR |
 | `VULN_REPO` | Interactive checkout path (read reference only; never commit here) |
+| `VULN_NIXPKGS` | Pinned nixpkgs date and short rev the hosts build from (`YYYY-MM-DD (abc1234)`) |
 
 Read the inbox once. Shape:
 
@@ -47,6 +48,49 @@ Vulnix items use `key`, `pname`, `name`, `cve`, `score` instead of
 `source`/`title`/`link` (NVD URL is derived from `cve`).
 
 Host policy and known safe defaults: [reference.md](reference.md).
+
+## Host-aware checks (vulnix items)
+
+Every vulnix item must be tied to **hosts actually defined in this flake**
+(NixOS `mara`, `akatosh`, `azura`; `installer` is the live ISO, ignore it;
+darwin `boethiah` cannot be evaluated on linux, say so rather than guess).
+
+The wrapper already ran a deterministic prefilter before you. Items that are in
+no host closure, outside every NVD range, or fixed per the advisory text were
+auto-ignored and **are not in your inbox**. Each remaining item carries
+`prefilter` evidence: `hosts` (hosts whose derivation closure holds that exact
+`name`), `version`, `range`, `reason`, `description`, `other_versions`. The
+inbox also has `nixpkgs`, `hosts_checked`, `hosts_unchecked` and `closure_note`
+(the derivation closure is a superset of the runtime closure).
+
+For each remaining item decide `affected` or `not_affected`, checking in order:
+
+1. **Closure is runtime, not build-only.** For each listed host, is the package
+   a runtime dependency? Evaluate only, never build a host other than mara:
+   - `drv=$(nix eval --raw ".#nixosConfigurations.<host>.config.system.build.toplevel.drvPath")`
+   - `nix-store -q --tree "$drv"` or `nix why-depends --derivation "$drv" <pkg drv>` to see the path.
+   - Build-only (compilers, bootstrap, test inputs) means `not_affected` for that host.
+2. **Version vs range.** Compare the pinned version (`prefilter.version`) with
+   the advisory's affected range. The NVD `cpe` data lags the prose; trust the
+   description when they disagree ("9.x before 9.0.2" fixes 9.0.2 even if the
+   cpe says `<= 9.0.2`).
+3. **Patched or backported by nixpkgs.** nixpkgs often fixes without a version
+   bump. Use the pinned date (`VULN_NIXPKGS`) to judge:
+   - `NP=$(nix eval --raw ".#nixosConfigurations.mara.pkgs.path")`, then
+     `grep -rl "<CVE-ID>" "$NP/pkgs/<path of the package>"` (patch file names
+     usually carry the CVE id) and read the package's `patches`.
+   - `nix eval --json ".#nixosConfigurations.mara.pkgs.<attr>.patches" --apply 'map toString'`
+     and `nix eval --json ".#nixosConfigurations.mara.pkgs.<attr>.meta" --apply 'm: m.knownVulnerabilities or []'`.
+   - Fixed upstream release newer than the pin date or version means still affected.
+4. **Build config / platform.** Code paths gated by features this build lacks
+   (videotoolbox, qsv, vulkan or v4l2 encoders not enabled in the package, 32-bit
+   only bugs on x86_64) are `not_affected`; say which flag or platform.
+
+Put the call for **every** item in `items` with `status` (`affected` or
+`not_affected`), `hosts` (hosts truly affected, `[]` if none) and a one-line
+`reason`. The wrapper auto-ignores every `not_affected` item with that reason and
+alerts only on `affected` ones, adding hosts and the nixpkgs pin date to the alert.
+If every item is `not_affected`, the verdict is `not_affected`.
 
 ## Verdicts
 
@@ -93,15 +137,18 @@ When several items arrive together: pick the **strictest** overall verdict
 
 ```json
 {
-  "verdict": "not_affected",
+  "verdict": "needs_review",
   "summary": "one short paragraph",
   "affected_hosts": ["mara"],
   "pr_url": null,
-  "items": [{ "key": "…", "note": "…" }]
+  "items": [
+    { "key": "ffmpeg:CVE-2026-125229", "status": "affected", "hosts": ["mara"], "reason": "libavcodec huffyuv encoder, enabled in build" },
+    { "key": "ffmpeg:CVE-2026-125212", "status": "not_affected", "hosts": [], "reason": "videotoolbox encoder is macOS only" }
+  ]
 }
 ```
 
-- `not_affected`: `affected_hosts` may be `[]`; `pr_url` null.
+- `not_affected`: `affected_hosts` may be `[]`; `pr_url` null. Every item `not_affected`.
 - `easy_fix`: `pr_url` must be a real HTTPS PR URL.
 - `needs_review`: `pr_url` null; `summary` must say what a human should check.
 

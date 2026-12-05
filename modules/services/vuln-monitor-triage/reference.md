@@ -33,6 +33,33 @@ those settings hold and the host is glibc NixOS.
 - Adding an ignore is an **easy_fix** only when the advisory is clearly a
   false positive for the installed derivation (document why in the PR body).
 
+## Hosts and closures
+
+- Flake hosts: `mara`, `akatosh`, `azura` (NixOS), `installer` (live ISO, skip),
+  `boethiah` (darwin; not evaluable on the linux scanner).
+- Pins live in `.tack/pins.lock.json` (no `flake.lock`). nixpkgs is a pinned
+  weekly tarball; its `lastModified` date is the "pinned nixpkgs date" in alerts.
+- The wrapper prefilter (`prefilter.py`) evaluates each host's derivation
+  closure (eval only, cached per worktree commit) and NVD ranges. Mara is the
+  only host the scan runs on, so runtime membership there is certain; for other
+  hosts the derivation closure is a superset of runtime.
+
+Known false-positive classes (all handled by the prefilter, listed for judgement):
+
+- `python-2.7.x` matched by CVEs that only affect CPython 3.10+ (vulnix matches
+  by product name; NVD lists maintenance branches).
+- ffmpeg CVEs whose advisory says "9.x before 9.0.2" while the cpe says `<= 9.0.2`.
+- ffmpeg hardware encoders (videotoolbox on macOS, qsv, vaapi/vulkan/v4l2 only
+  if the package build enables them) and 32-bit-only overflows on x86_64.
+
+## Alerts and buttons
+
+Every Telegram alert has **Create GH Issue** and **Ignore**, one pair per alert
+batch (applies to every item in the alert). Ignore adds `pname:CVE` keys to
+`~/.local/share/vuln-monitor/ignored.json`, which the scan filters out. Triage
+auto-ignores (prefilter or `not_affected` items) land in the same file with
+their reason.
+
 ## Feeds path
 
 Sources (default): oss-security, nixos-security Discourse, nixos.org blog.

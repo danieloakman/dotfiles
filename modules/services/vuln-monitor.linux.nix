@@ -15,6 +15,12 @@ let
   feedsErrorFlag = "${stateDir}/feeds-error-notified";
   triageInboxDir = "${stateDir}/triage-inbox";
 
+  # User-owned state shared by root (scan/triage) and the Telegram button handler.
+  userDir = "${env.home}/.local/share/vuln-monitor";
+  alertsDir = "${userDir}/alerts";
+  ignoredFile = "${userDir}/ignored.json";
+  prefilterCacheDir = "${userDir}/prefilter-cache";
+
   cursorAgentOn = config.my.programs.cursor.agent.enable;
   hasGhToken = builtins.hasAttr "main_gh_token" (config.sops.secrets or { });
 
@@ -132,7 +138,212 @@ let
         ${pkgs.util-linux}/bin/logger -t vuln-monitor "notify disabled: $1"
       '';
 
-  # Prepare isolated worktree, run cursor-agent as env.user, gate Telegram.
+
+  buttonsOn = notifyCfg.enable && agentTelegramEnabled && notifyCfg.buttons;
+
+  # Alert registry + Telegram buttons + runtime ignore list.
+  #   publish          stdin {kind,host,text,items}: store alert, send with buttons
+  #   ignore <source>  stdin [{key,reason}]: append to the runtime ignore list
+  #   callback         button handler (env TELEGRAM_BOTS_CALLBACK_*): vm:i:<id> / vm:x:<id>
+  # Granularity: one button pair per alert (batch); acts on every item in it.
+  alertScript = pkgs.writeShellApplication {
+    name = "vuln-monitor-alert";
+    runtimeInputs = with pkgs; [ coreutils jq util-linux ];
+    text = ''
+      USER_DIR=${lib.escapeShellArg userDir}
+      ALERTS=${lib.escapeShellArg alertsDir}
+      IGNORED=${lib.escapeShellArg ignoredFile}
+      RUN_USER=${lib.escapeShellArg env.user}
+      HOME_DIR=${lib.escapeShellArg env.home}
+      ISSUE_REPO=${lib.escapeShellArg notifyCfg.issue-repo}
+      BUTTONS=${lib.boolToString buttonsOn}
+      GH_TOKEN_FILE=${lib.escapeShellArg (if hasGhToken then config.sops.secrets.main_gh_token.path else "")}
+      # Overridable for tests.
+      TB=''${VM_TELEGRAM_BOTS:-${telegramBotsExe}}
+      GH=''${VM_GH:-${lib.getExe pkgs.gh}}
+      NOTIFY=''${VM_NOTIFY:-${notifyScript}}
+
+      log() { logger -t vuln-monitor-alert "$*" 2>/dev/null || echo "$*" >&2; }
+      now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+      as_user() {
+        if [ "$(id -u)" = 0 ]; then
+          runuser -u "$RUN_USER" -- env HOME="$HOME_DIR" USER="$RUN_USER" LOGNAME="$RUN_USER" "$@"
+        else
+          "$@"
+        fi
+      }
+      own() { if [ "$(id -u)" = 0 ]; then chown "$RUN_USER" "$@"; fi; }
+      # Drop inherited STATE_DIRECTORY so the CLI finds the user daemon socket.
+      tg_post() { as_user env -u STATE_DIRECTORY "$TB" --instance agent post "$@"; }
+      clip() {
+        if [ "''${#1}" -gt 3500 ]; then printf '%s\n\n…truncated…' "''${1:0:3400}"; else printf '%s' "$1"; fi
+      }
+      init_dirs() {
+        if [ "$(id -u)" = 0 ]; then
+          install -d -o "$RUN_USER" "$USER_DIR" "$ALERTS"
+        else
+          mkdir -p "$ALERTS"
+        fi
+      }
+
+      ignore_add() {
+        local src=$1 new cur
+        new=$(cat)
+        init_dirs
+        exec 8>"$USER_DIR/.ignored.lock"
+        flock 8
+        cur='[]'
+        if [ -s "$IGNORED" ]; then cur=$(cat "$IGNORED"); fi
+        jq -c --argjson cur "$cur" --arg src "$src" --arg at "$(now)" '
+          ($cur | map(.key)) as $have
+          | $cur + [ .[] | select(.key as $k | $have | index($k) | not)
+                     | {key, reason: (.reason // ""), source: $src, at: $at} ]
+        ' <<<"$new" >"$IGNORED.tmp"
+        mv "$IGNORED.tmp" "$IGNORED"
+        chmod 0644 "$IGNORED"
+        own "$IGNORED" "$USER_DIR/.ignored.lock"
+        exec 8>&-
+      }
+
+      publish() {
+        local payload text id file mid
+        payload=$(cat)
+        text=$(clip "$(jq -r '.text' <<<"$payload")")
+        if [ "$BUTTONS" != true ]; then
+          "$NOTIFY" "$text"
+          return 0
+        fi
+        init_dirs
+        id=$(date +%s%N | sha256sum | cut -c1-12)
+        file="$ALERTS/$id.json"
+        jq -c --arg id "$id" --arg at "$(now)" --arg text "$text" \
+          '. + {id: $id, created: $at, state: "open", text: $text}' <<<"$payload" >"$file.tmp"
+        mv "$file.tmp" "$file"
+        chmod 0644 "$file"
+        own "$file"
+        if mid=$(tg_post --button "Create GH Issue=vm:i:$id" --button "Ignore=vm:x:$id" "$text"); then
+          jq -c --arg m "$mid" '. + {message_id: $m}' "$file" >"$file.tmp" && mv "$file.tmp" "$file"
+          own "$file"
+          log "alert $id sent (message $mid)"
+        else
+          log "alert $id: button post failed; falling back to plain notify"
+          "$NOTIFY" "$text"
+        fi
+      }
+
+      # Edit the alert message to show the outcome (also removes the buttons).
+      settle() {
+        local file=$1 outcome=$2 msg=$3 text
+        text=$(jq -r '.text' "$file")
+        if [ -n "$msg" ]; then
+          tg_post --edit-message-id "$msg" "$text"$'\n\n'"$outcome" >/dev/null || log "edit of message $msg failed"
+        fi
+      }
+
+      outcome_of() {
+        case "$(jq -r '.state' "$1")" in
+          issue) printf '✅ GH issue: %s' "$(jq -r '.issue_url' "$1")" ;;
+          ignored) printf '🙈 Ignored (%s item(s)); will not re-alert' "$(jq '.items | length' "$1")" ;;
+        esac
+      }
+
+      issue_title() {
+        jq -r '
+          if (.items | length) == 1 then
+            .items[0] as $i
+            | "vuln: \($i.cve // $i.title // $i.key) in \($i.pname // $i.source // "feed")"
+              + (if $i.score then " (CVSS \($i.score))" else "" end)
+          else
+            "vuln: \(.items | length) findings on \(.host) (\(.created[:10]))"
+          end' "$1"
+      }
+
+      issue_body() {
+        jq -r '
+          "<!-- vuln-monitor-alert:\(.id) -->",
+          "Raised by vuln-monitor on `\(.host)` at \(.created).",
+          "",
+          (if .summary then "**Triage:** \(.summary)\n" else empty end),
+          (if .nixpkgs then "**nixpkgs pin:** \(.nixpkgs)\n" else empty end),
+          (if .hosts then "**Affected hosts:** \(.hosts)\n" else empty end),
+          "## Findings",
+          (.items[] |
+            if .cve then
+              "- [\(.cve)](https://nvd.nist.gov/vuln/detail/\(.cve)) `\(.name // .pname)` CVSS \(.score // "n/a")"
+              + (if .note then " - \(.note)" else "" end)
+            else
+              "- [\(.title // .key)](\(.link // "")) (\(.source // "feed"))"
+            end)' "$1"
+      }
+
+      callback() {
+        local data=''${TELEGRAM_BOTS_CALLBACK_DATA:-} msg=''${TELEGRAM_BOTS_CALLBACK_MESSAGE_ID:-}
+        local re='^vm:([ix]):([0-9a-f]{12})$' action id file url
+        if ! [[ $data =~ $re ]]; then
+          log "ignoring callback data: $data"
+          return 0
+        fi
+        action=''${BASH_REMATCH[1]}
+        id=''${BASH_REMATCH[2]}
+        file="$ALERTS/$id.json"
+        if [ ! -f "$file" ]; then
+          if [ -n "$msg" ]; then tg_post --edit-message-id "$msg" "⚠️ Alert $id no longer on record." >/dev/null || true; fi
+          return 0
+        fi
+        exec 9>"$ALERTS/$id.lock"
+        flock 9
+        # Idempotent: a second press (or a double-delivered callback) just re-shows the outcome.
+        if [ "$(jq -r '.state' "$file")" != open ]; then
+          log "alert $id already $(jq -r '.state' "$file"); no-op"
+          settle "$file" "$(outcome_of "$file")" "$msg"
+          return 0
+        fi
+        case "$action" in
+          i)
+            local token=""
+            if [ -n "$GH_TOKEN_FILE" ] && [ -r "$GH_TOKEN_FILE" ]; then token=$(tr -d '\n' <"$GH_TOKEN_FILE"); fi
+            export GH_TOKEN=''${token:-''${GH_TOKEN:-}}
+            # A crash after create but before state write must not create a duplicate.
+            url=$("$GH" issue list --repo "$ISSUE_REPO" --state all \
+              --search "vuln-monitor-alert:$id in:body" --json url --jq '.[0].url // empty' 2>/dev/null || true)
+            if [ -z "$url" ]; then
+              url=$(issue_body "$file" | "$GH" issue create --repo "$ISSUE_REPO" \
+                --title "$(issue_title "$file")" --body-file -)
+            fi
+            jq -c --arg u "$url" --arg at "$(now)" '. + {state: "issue", issue_url: $u, done_at: $at}' "$file" >"$file.tmp"
+            mv "$file.tmp" "$file"
+            own "$file"
+            log "alert $id -> issue $url"
+            ;;
+          x)
+            jq -c '[.items[] | {key, reason: "ignored via Telegram button"}]' "$file" | ignore_add telegram-button
+            jq -c --arg at "$(now)" '. + {state: "ignored", done_at: $at}' "$file" >"$file.tmp"
+            mv "$file.tmp" "$file"
+            own "$file"
+            log "alert $id -> ignored"
+            ;;
+        esac
+        settle "$file" "$(outcome_of "$file")" "$msg"
+      }
+
+      cmd=''${1:-}
+      shift || true
+      case "$cmd" in
+        publish) publish ;;
+        ignore) ignore_add "''${1:-manual}" ;;
+        callback) callback ;;
+        *) echo "usage: vuln-monitor-alert publish|ignore <source>|callback" >&2; exit 2 ;;
+      esac
+    '';
+  };
+
+  callbackPackage = pkgs.writeShellScriptBin "vuln-monitor-callback" ''
+    exec ${lib.getExe alertScript} callback
+  '';
+
+  # Prepare isolated worktree, prefilter by host closure + NVD ranges, run
+  # cursor-agent as env.user, gate Telegram.
   # Args: <kind> <inbox.json> <raw_telegram_body>
   triageScript = pkgs.writeShellApplication {
     name = "vuln-monitor-triage";
@@ -142,187 +353,270 @@ let
       gh
       hostname
       jq
+      nix
+      python3
       util-linux
     ];
     text = ''
-            set -euo pipefail
+      set -euo pipefail
 
-            log() { logger -t vuln-monitor-triage "$*"; }
+      log() { logger -t vuln-monitor-triage "$*"; }
 
-            KIND=$1
-            INBOX=$2
-            RAW_BODY=$3
+      KIND=$1
+      INBOX=$2
+      RAW_BODY=$3
 
-            HOST=$(hostname -s)
-            REPO=${lib.escapeShellArg dotfilesDir}
-            WORKTREE=${lib.escapeShellArg worktreeDir}
-            SKILL_DIR=${lib.escapeShellArg triageSkill}
-            CURSOR_AGENT=${lib.escapeShellArg cursorAgentExe}
-            TIMEOUT_SEC=${lib.escapeShellArg (toString triageCfg.timeout-sec)}
-            RUN_USER=${lib.escapeShellArg env.user}
-            HOME_DIR=${lib.escapeShellArg env.home}
-            GH_TOKEN_FILE=${lib.escapeShellArg (
-              if hasGhToken then config.sops.secrets.main_gh_token.path else ""
-            )}
+      HOST=$(hostname -s)
+      REPO=${lib.escapeShellArg dotfilesDir}
+      WORKTREE=${lib.escapeShellArg worktreeDir}
+      SKILL_DIR=${lib.escapeShellArg triageSkill}
+      CURSOR_AGENT=${lib.escapeShellArg cursorAgentExe}
+      TIMEOUT_SEC=${lib.escapeShellArg (toString triageCfg.timeout-sec)}
+      PREFILTER_ON=${lib.boolToString triageCfg.prefilter.enable}
+      PREFILTER_TIMEOUT=${lib.escapeShellArg (toString triageCfg.prefilter.timeout-sec)}
+      PREFILTER_PY=${./vuln-monitor-triage/prefilter.py}
+      PREFILTER_CACHE=${lib.escapeShellArg prefilterCacheDir}
+      ALERT=${lib.getExe alertScript}
+      RUN_USER=${lib.escapeShellArg env.user}
+      HOME_DIR=${lib.escapeShellArg env.home}
+      GH_TOKEN_FILE=${lib.escapeShellArg (
+        if hasGhToken then config.sops.secrets.main_gh_token.path else ""
+      )}
 
-            if [ ! -f "$INBOX" ]; then
-              log "inbox missing: $INBOX"
-              ${notifyScript} "⚠️ vuln-monitor-triage ($HOST): inbox missing; raw findings:
+      # Send an alert (with Create GH Issue / Ignore buttons when enabled).
+      # Args: <text> [items-json]
+      publish() {
+        jq -n --arg kind "$KIND" --arg host "$HOST" --arg text "$1" --argjson items "''${2:-[]}" \
+          --arg summary "''${3:-}" --arg nixpkgs "''${4:-}" --arg hosts "''${5:-}" \
+          '{kind:$kind,host:$host,text:$text,items:$items,summary:$summary,nixpkgs:$nixpkgs,hosts:$hosts}
+           | with_entries(select(.value != ""))' \
+          | "$ALERT" publish
+      }
+      raw_items() { jq -c '.items' "$INBOX"; }
 
-      $RAW_BODY"
-              exit 0
-            fi
+      if [ ! -f "$INBOX" ]; then
+        log "inbox missing: $INBOX"
+        ${notifyScript} "⚠️ vuln-monitor-triage ($HOST): inbox missing; raw findings:"$'\n\n'"$RAW_BODY"
+        exit 0
+      fi
 
-            item_count=$(jq '.items | length' "$INBOX")
-            stamp=$(date -u +%Y%m%dT%H%M%SZ)
-            short=$(jq -r '.items[0].key // "item"' "$INBOX" | tr -c 'a-zA-Z0-9._-' '_' | cut -c1-40)
-            # Suggested name for easy_fix PRs only; triage itself stays on detached HEAD.
-            branch="vuln-monitor/''${stamp}-''${short}"
+      item_count=$(jq '.items | length' "$INBOX")
+      stamp=$(date -u +%Y%m%dT%H%M%SZ)
+      short=$(jq -r '.items[0].key // "item"' "$INBOX" | tr -c 'a-zA-Z0-9._-' '_' | cut -c1-40)
+      # Suggested name for easy_fix PRs only; triage itself stays on detached HEAD.
+      branch="vuln-monitor/''${stamp}-''${short}"
 
-            # All git ops as RUN_USER so the interactive repo's .git stays user-owned.
-            as_user() {
-              runuser -u "$RUN_USER" -- env HOME="$HOME_DIR" USER="$RUN_USER" LOGNAME="$RUN_USER" "$@"
-            }
+      # All git ops as RUN_USER so the interactive repo's .git stays user-owned.
+      as_user() {
+        runuser -u "$RUN_USER" -- env HOME="$HOME_DIR" USER="$RUN_USER" LOGNAME="$RUN_USER" "$@"
+      }
 
-            # Drop leftover local vuln-monitor/* refs from older runs (remote PR branches stay).
-            prune_stale_vuln_branches() {
-              local b
-              while IFS= read -r b; do
-                [ -n "$b" ] || continue
-                as_user git -C "$REPO" branch -D "$b" >/dev/null 2>&1 || true
-              done < <(as_user git -C "$REPO" branch --list 'vuln-monitor/*' --format='%(refname:short)' 2>/dev/null || true)
-            }
+      # Drop leftover local vuln-monitor/* refs from older runs (remote PR branches stay).
+      prune_stale_vuln_branches() {
+        local b
+        while IFS= read -r b; do
+          [ -n "$b" ] || continue
+          as_user git -C "$REPO" branch -D "$b" >/dev/null 2>&1 || true
+        done < <(as_user git -C "$REPO" branch --list 'vuln-monitor/*' --format='%(refname:short)' 2>/dev/null || true)
+      }
 
-            prepare_worktree() {
-              as_user mkdir -p "$(dirname "$WORKTREE")"
-              if [ ! -d "$REPO/.git" ] && [ ! -f "$REPO/.git" ]; then
-                log "repo missing or not a git checkout: $REPO"
-                return 1
-              fi
-              as_user git -C "$REPO" worktree prune >/dev/null 2>&1 || true
-              if [ -d "$WORKTREE" ]; then
-                if ! as_user git -C "$WORKTREE" fetch origin main >/dev/null 2>&1; then
-                  log "git fetch failed in worktree"
-                  return 1
-                fi
-                # Detached at origin/main — no named branch unless the agent creates one for a PR.
-                if ! as_user git -C "$WORKTREE" checkout --detach origin/main >/dev/null 2>&1 \
-                  || ! as_user git -C "$WORKTREE" reset --hard origin/main >/dev/null 2>&1 \
-                  || ! as_user git -C "$WORKTREE" clean -fd >/dev/null 2>&1; then
-                  log "git reset failed; recreating worktree"
-                  as_user git -C "$REPO" worktree remove --force "$WORKTREE" >/dev/null 2>&1 \
-                    || as_user rm -rf "$WORKTREE"
-                fi
-              fi
-              if [ ! -d "$WORKTREE" ]; then
-                if ! as_user git -C "$REPO" fetch origin main >/dev/null 2>&1; then
-                  log "git fetch failed in repo"
-                  return 1
-                fi
-                if ! as_user git -C "$REPO" worktree add --detach "$WORKTREE" origin/main >/dev/null 2>&1; then
-                  log "git worktree add failed"
-                  return 1
-                fi
-              fi
-              prune_stale_vuln_branches
-              return 0
-            }
+      prepare_worktree() {
+        as_user mkdir -p "$(dirname "$WORKTREE")"
+        if [ ! -d "$REPO/.git" ] && [ ! -f "$REPO/.git" ]; then
+          log "repo missing or not a git checkout: $REPO"
+          return 1
+        fi
+        as_user git -C "$REPO" worktree prune >/dev/null 2>&1 || true
+        if [ -d "$WORKTREE" ]; then
+          if ! as_user git -C "$WORKTREE" fetch origin main >/dev/null 2>&1; then
+            log "git fetch failed in worktree"
+            return 1
+          fi
+          # Detached at origin/main — no named branch unless the agent creates one for a PR.
+          if ! as_user git -C "$WORKTREE" checkout --detach origin/main >/dev/null 2>&1 \
+            || ! as_user git -C "$WORKTREE" reset --hard origin/main >/dev/null 2>&1 \
+            || ! as_user git -C "$WORKTREE" clean -fd >/dev/null 2>&1; then
+            log "git reset failed; recreating worktree"
+            as_user git -C "$REPO" worktree remove --force "$WORKTREE" >/dev/null 2>&1 \
+              || as_user rm -rf "$WORKTREE"
+          fi
+        fi
+        if [ ! -d "$WORKTREE" ]; then
+          if ! as_user git -C "$REPO" fetch origin main >/dev/null 2>&1; then
+            log "git fetch failed in repo"
+            return 1
+          fi
+          if ! as_user git -C "$REPO" worktree add --detach "$WORKTREE" origin/main >/dev/null 2>&1; then
+            log "git worktree add failed"
+            return 1
+          fi
+        fi
+        prune_stale_vuln_branches
+        return 0
+      }
 
-            if ! prepare_worktree; then
-              log "worktree prepare failed; notifying raw findings"
-              ${notifyScript} "⚠️ vuln-monitor ($HOST): triage worktree failed ($item_count item(s))
+      if ! prepare_worktree; then
+        log "worktree prepare failed; notifying raw findings"
+        publish "⚠️ vuln-monitor ($HOST): triage worktree failed ($item_count item(s))"$'\n\n'"$RAW_BODY" "$(raw_items)"
+        exit 0
+      fi
 
-      $RAW_BODY"
-              exit 0
-            fi
+      # nixpkgs pin the hosts are built from (tack lock in the worktree).
+      PIN_LINE=$(jq -r '.nixpkgs | "\(.lastModified | todate | .[:10]) (\(.rev[:7]))"' "$WORKTREE/.tack/pins.lock.json" 2>/dev/null || true)
 
-            out=$(mktemp)
-            err=$(mktemp)
-            trap 'rm -f "$out" "$err"' EXIT
+      # Prefilter (vulnix only): drop findings in no host closure / outside every NVD range.
+      SUPPRESSED=0
+      SUPPRESS_NOTE=""
+      UNCHECKED=""
+      if [ "$KIND" = vulnix ] && [ "$PREFILTER_ON" = true ]; then
+        as_user mkdir -p "$PREFILTER_CACHE"
+        pre="$PREFILTER_CACHE/prefilter-$stamp.json"
+        chmod a+rX "$INBOX" "$(dirname "$INBOX")" 2>/dev/null || true
+        if timeout --signal=KILL "$PREFILTER_TIMEOUT" \
+          runuser -u "$RUN_USER" -- env HOME="$HOME_DIR" USER="$RUN_USER" LOGNAME="$RUN_USER" \
+          python3 "$PREFILTER_PY" "$INBOX" "$WORKTREE" "$PREFILTER_CACHE" "$pre" 2>"$PREFILTER_CACHE/prefilter.err"; then
+          suppressed=$(jq -c '[.items[] | select(.status == "suppress") | {key, reason}]' "$pre")
+          SUPPRESSED=$(jq 'length' <<<"$suppressed")
+          if [ "$SUPPRESSED" -gt 0 ]; then
+            "$ALERT" ignore triage-prefilter <<<"$suppressed"
+            SUPPRESS_NOTE=$(jq -r '[.[].reason | sub(" \\(.*$"; "") | sub("^[^ ]+ is "; "")] | group_by(.) | map("\(length)x \(.[0])") | join("; ")' <<<"$suppressed")
+          fi
+          UNCHECKED=$(jq -r '.hosts_unchecked | join(", ")' "$pre")
+          enriched="''${INBOX%.json}.enriched.json"
+          jq -c --slurpfile pre "$pre" '
+            .items |= [ .[] | . as $i
+              | ($pre[0].items[] | select(.key == $i.key)) as $p
+              | select($p.status == "candidate") | . + {prefilter: $p} ]
+            | . + {nixpkgs: $pre[0].nixpkgs, hosts_checked: $pre[0].hosts_checked,
+                   hosts_unchecked: $pre[0].hosts_unchecked, closure_note: $pre[0].closure_note}
+          ' "$INBOX" >"$enriched"
+          chmod a+r "$enriched"
+          INBOX=$enriched
+          item_count=$(jq '.items | length' "$INBOX")
+          log "prefilter: suppressed=$SUPPRESSED candidates=$item_count"
+          if [ "$item_count" -eq 0 ]; then
+            log "all findings suppressed by prefilter: $SUPPRESS_NOTE"
+            exit 0
+          fi
+        else
+          log "prefilter failed: $(head -c 400 "$PREFILTER_CACHE/prefilter.err" 2>/dev/null || true); continuing with raw items"
+        fi
+      fi
 
-            gh_token=""
-            if [ -n "$GH_TOKEN_FILE" ] && [ -r "$GH_TOKEN_FILE" ]; then
-              gh_token=$(tr -d '\n' < "$GH_TOKEN_FILE")
-            fi
+      out=$(mktemp)
+      err=$(mktemp)
+      trap 'rm -f "$out" "$err"' EXIT
 
-            # Inbox lives under StateDirectory (root); make it readable to the agent user.
-            chmod a+rX "$INBOX" "$(dirname "$INBOX")" 2>/dev/null || true
+      gh_token=""
+      if [ -n "$GH_TOKEN_FILE" ] && [ -r "$GH_TOKEN_FILE" ]; then
+        gh_token=$(tr -d '\n' < "$GH_TOKEN_FILE")
+      fi
 
-            # Run agent as the interactive user so apiKeyPackage, gh, and git creds work.
-            set +e
-            timeout --signal=KILL "$TIMEOUT_SEC" \
-              runuser -u "$RUN_USER" -- \
-              env HOME="$HOME_DIR" USER="$RUN_USER" LOGNAME="$RUN_USER" \
-                VULN_INBOX="$INBOX" VULN_KIND="$KIND" VULN_HOST="$HOST" \
-                VULN_WORKTREE="$WORKTREE" VULN_REPO="$REPO" VULN_BRANCH="$branch" \
-                VULN_SKILL="$SKILL_DIR" \
-                GH_TOKEN="$gh_token" GH_HOST=github.com \
-              "$CURSOR_AGENT" -p --force --trust --workspace "$WORKTREE" \
-                "Read \$VULN_SKILL/SKILL.md and follow that skill exactly (not a global ~/.claude skill). Inbox: $INBOX. Kind: $KIND. Host: $HOST. Worktree at $WORKTREE is detached on origin/main; create branch \$VULN_BRANCH only for easy_fix PRs. Never modify $REPO." \
-              >"$out" 2>"$err"
-            agent_rc=$?
-            set -e
+      # Inbox lives under StateDirectory (root); make it readable to the agent user.
+      chmod a+rX "$INBOX" "$(dirname "$INBOX")" 2>/dev/null || true
 
-            if [ "$agent_rc" -ne 0 ]; then
-              err_head=$(head -c 800 "$err" || true)
-              log "cursor-agent failed rc=$agent_rc: $err_head"
-              ${notifyScript} "⚠️ vuln-monitor ($HOST): triage failed (rc=$agent_rc); $item_count raw item(s)
+      # Run agent as the interactive user so apiKeyPackage, gh, and git creds work.
+      set +e
+      timeout --signal=KILL "$TIMEOUT_SEC" \
+        runuser -u "$RUN_USER" -- \
+        env HOME="$HOME_DIR" USER="$RUN_USER" LOGNAME="$RUN_USER" \
+          VULN_INBOX="$INBOX" VULN_KIND="$KIND" VULN_HOST="$HOST" \
+          VULN_WORKTREE="$WORKTREE" VULN_REPO="$REPO" VULN_BRANCH="$branch" \
+          VULN_SKILL="$SKILL_DIR" VULN_NIXPKGS="$PIN_LINE" \
+          GH_TOKEN="$gh_token" GH_HOST=github.com \
+        "$CURSOR_AGENT" -p --force --trust --workspace "$WORKTREE" \
+          "Read \$VULN_SKILL/SKILL.md and follow that skill exactly (not a global ~/.claude skill). Inbox: $INBOX. Kind: $KIND. Host: $HOST. Worktree at $WORKTREE is detached on origin/main; create branch \$VULN_BRANCH only for easy_fix PRs. Never modify $REPO." \
+        >"$out" 2>"$err"
+      agent_rc=$?
+      set -e
 
-      $RAW_BODY"
-              exit 0
-            fi
+      if [ "$agent_rc" -ne 0 ]; then
+        err_head=$(head -c 800 "$err" || true)
+        log "cursor-agent failed rc=$agent_rc: $err_head"
+        publish "⚠️ vuln-monitor ($HOST): triage failed (rc=$agent_rc); $item_count raw item(s)"$'\n\n'"$RAW_BODY" "$(raw_items)"
+        exit 0
+      fi
 
-            # Last line that looks like a JSON object (skill requires final-line JSON).
-            verdict_json=$(${pkgs.gnugrep}/bin/grep -E '^[[:space:]]*\{' "$out" | tail -n1 || true)
+      # Last line that looks like a JSON object (skill requires final-line JSON).
+      verdict_json=$(${pkgs.gnugrep}/bin/grep -E '^[[:space:]]*\{' "$out" | tail -n1 || true)
 
-            if [ -z "$verdict_json" ] || ! jq -e '.verdict' >/dev/null 2>&1 <<<"$verdict_json"; then
-              log "failed to parse verdict JSON from agent stdout"
-              ${notifyScript} "⚠️ vuln-monitor ($HOST): triage produced no verdict; $item_count raw item(s)
+      if [ -z "$verdict_json" ] || ! jq -e '.verdict' >/dev/null 2>&1 <<<"$verdict_json"; then
+        log "failed to parse verdict JSON from agent stdout"
+        publish "⚠️ vuln-monitor ($HOST): triage produced no verdict; $item_count raw item(s)"$'\n\n'"$RAW_BODY" "$(raw_items)"
+        exit 0
+      fi
 
-      $RAW_BODY"
-              exit 0
-            fi
+      verdict=$(jq -r '.verdict' <<<"$verdict_json")
+      summary=$(jq -r '.summary // empty' <<<"$verdict_json")
+      pr_url=$(jq -r '.pr_url // empty' <<<"$verdict_json")
+      log "verdict=$verdict pr_url=''${pr_url:-none} summary=$(printf '%s' "$summary" | head -c 200)"
 
-            verdict=$(jq -r '.verdict' <<<"$verdict_json")
-            summary=$(jq -r '.summary // empty' <<<"$verdict_json")
-            pr_url=$(jq -r '.pr_url // empty' <<<"$verdict_json")
-            log "verdict=$verdict pr_url=''${pr_url:-none} summary=$(printf '%s' "$summary" | head -c 200)"
+      # Per-item agent calls: items not "affected" are auto-ignored with their reason.
+      agent_items=$(jq -c '[.items // [] | .[] | select(.key)]' <<<"$verdict_json")
+      if [ "$verdict" = not_affected ]; then
+        not_aff=$(jq -c --arg r "$summary" '[.items[] | {key, reason: ("agent: " + $r)}]' "$INBOX")
+      else
+        not_aff=$(jq -c '[.[] | select(.status != "affected") | {key, reason: ("agent: " + (.reason // "not affected"))}]' <<<"$agent_items")
+      fi
+      if [ "$(jq 'length' <<<"$not_aff")" -gt 0 ] && [ "$KIND" = vulnix ]; then
+        "$ALERT" ignore triage-agent <<<"$not_aff"
+      fi
+      SUPPRESSED=$((SUPPRESSED + $(jq 'length' <<<"$not_aff")))
 
-            case "$verdict" in
-              not_affected)
-                log "suppressing Telegram: $summary"
-                ;;
-              easy_fix)
-                if [ -z "$pr_url" ] || [ "$pr_url" = "null" ]; then
-                  ${notifyScript} "🔐 vuln-monitor ($HOST): easy_fix without pr_url — needs review
+      alert_items=$(jq -c --argjson na "$not_aff" --argjson av "$agent_items" '
+        [ .items[] | . as $i
+          | select(($na | map(.key) | index($i.key)) | not)
+          | . + {note: (($av[] | select(.key == $i.key) | .reason) // null)}
+          | if .note == null then del(.note) else . end ]
+      ' "$INBOX")
 
-      $summary
+      if [ "$(jq 'length' <<<"$alert_items")" -eq 0 ]; then
+        log "suppressing Telegram: $summary"
+        exit 0
+      fi
 
-      $RAW_BODY"
-                else
-                  ${notifyScript} "🔧 vuln-monitor ($HOST): easy_fix PR opened
+      hosts=$(jq -r --argjson av "$agent_items" '
+        [ .[] | . as $i | (($av[] | select(.key == $i.key) | .hosts) // $i.prefilter.hosts // [])[] ]
+        | unique | join(", ")' <<<"$alert_items")
+      body=$(jq -r '
+        .[:15][]
+        | if .cve then "• \(.score) \(.cve) — \(.name)\n  https://nvd.nist.gov/vuln/detail/\(.cve)"
+          else "• [\(.source)] \(.title)\n  \(.link)" end
+      ' <<<"$alert_items")
+      extra=""
+      n_alert=$(jq 'length' <<<"$alert_items")
+      if [ "$n_alert" -gt 15 ]; then extra=$(printf '\n…and %s more' "$((n_alert - 15))"); fi
 
-      $summary
+      facts=""
+      if [ "$KIND" = vulnix ]; then
+        if [ -n "$hosts" ]; then facts="Affected hosts: $hosts"$'\n'; fi
+        if [ -n "$PIN_LINE" ]; then facts="''${facts}nixpkgs pin: $PIN_LINE"$'\n'; fi
+        if [ "$SUPPRESSED" -gt 0 ]; then facts="''${facts}Auto-ignored: $SUPPRESSED (''${SUPPRESS_NOTE:-see triage notes})"$'\n'; fi
+        if [ -n "$UNCHECKED" ]; then facts="''${facts}Not evaluated: $UNCHECKED"$'\n'; fi
+      fi
 
-      $pr_url"
-                fi
-                ;;
-              needs_review)
-                ${notifyScript} "🔐 vuln-monitor ($HOST): needs review
-
-      $summary
-
-      $RAW_BODY"
-                ;;
-              *)
-                log "unknown verdict=$verdict"
-                ${notifyScript} "⚠️ vuln-monitor ($HOST): unknown verdict '$verdict'
-
-      $summary
-
-      $RAW_BODY"
-                ;;
-            esac
+      case "$verdict" in
+        not_affected)
+          log "suppressing Telegram: $summary"
+          ;;
+        easy_fix)
+          pr_line=""
+          if [ -z "$pr_url" ] || [ "$pr_url" = "null" ]; then
+            head="🔐 vuln-monitor ($HOST): easy_fix without pr_url — needs review"
+          else
+            head="🔧 vuln-monitor ($HOST): easy_fix PR opened"
+            pr_line="$pr_url"$'\n'
+          fi
+          publish "$head"$'\n\n'"$summary"$'\n\n'"$facts$pr_line"$'\n'"$body$extra" "$alert_items" "$summary" "$PIN_LINE" "$hosts"
+          ;;
+        needs_review)
+          publish "🔐 vuln-monitor ($HOST): needs review"$'\n\n'"$summary"$'\n\n'"$facts"$'\n'"$body$extra" "$alert_items" "$summary" "$PIN_LINE" "$hosts"
+          ;;
+        *)
+          log "unknown verdict=$verdict"
+          publish "⚠️ vuln-monitor ($HOST): unknown verdict '$verdict'"$'\n\n'"$summary"$'\n\n'"$facts"$'\n'"$body$extra" "$alert_items" "$summary" "$PIN_LINE" "$hosts"
+          ;;
+      esac
     '';
   };
 
@@ -347,6 +641,7 @@ let
             INBOX_DIR=${lib.escapeShellArg triageInboxDir}
             MIN_CVSS=${lib.escapeShellArg (toString severityFloor)}
             WHITELIST=${lib.escapeShellArg whitelistToml}
+            IGNORED=${lib.escapeShellArg ignoredFile}
             CACHE_DIR="''${STATE_DIR}/vulnix-cache"
             HOST=$(hostname -s)
             TRIAGE=${lib.boolToString triageCfg.enable}
@@ -414,6 +709,13 @@ let
               ] | unique_by(.key) | sort_by(-.score, .key)
             ' "$tmp")
 
+            # Runtime ignore list (Telegram Ignore button, triage auto-ignores).
+            if [ -s "$IGNORED" ]; then
+              findings=$(jq -c --slurpfile ign "$IGNORED" '
+                ([$ign[0][].key]) as $k | [ .[] | select(.key as $x | $k | index($x) | not) ]
+              ' <<<"$findings")
+            fi
+
             total=$(jq 'length' <<<"$findings")
             if [ "$baseline" -eq 1 ]; then
               jq -c '[.[].key] | unique | sort' <<<"$findings" >"$SEEN_FILE.tmp"
@@ -448,7 +750,9 @@ let
                 jq -c --arg host "$HOST" '{kind:"vulnix",host:$host,items:.}' <<<"$new" >"$inbox"
                 ${lib.getExe triageScript} vulnix "$inbox" "$raw"
               else
-                ${notifyScript} "$raw"
+                jq -n --arg host "$HOST" --arg text "$raw" --argjson items "$new" \
+                  '{kind:"vulnix",host:$host,text:$text,items:$items}' \
+                  | ${lib.getExe alertScript} publish
                 log "notified $new_count new finding(s)"
               fi
             fi
@@ -619,7 +923,9 @@ let
                 jq -c --arg host "$HOST" '{kind:"feeds",host:$host,items:.hits}' <<<"$result" >"$inbox"
                 ${lib.getExe triageScript} feeds "$inbox" "$raw"
               else
-                ${notifyScript} "$raw"
+                jq -c --arg host "$HOST" --arg text "$raw" \
+                  '{kind:"feeds",host:$host,text:$text,items:.hits}' <<<"$result" \
+                  | ${lib.getExe alertScript} publish
               fi
 
               seen=$(cat "$SEEN_FILE")
@@ -704,6 +1010,24 @@ in
         description = "Hard kill timeout (seconds) for the cursor-agent triage process.";
       };
 
+      prefilter = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = ''
+            Before the agent runs, evaluate every flake host's derivation closure
+            (no builds) and check NVD version ranges. Findings in no host
+            closure, or outside every affected range, are auto-ignored with a reason.
+          '';
+        };
+
+        timeout-sec = lib.mkOption {
+          type = lib.types.ints.positive;
+          default = 1800;
+          description = "Kill timeout (seconds) for the prefilter (host evals + NVD lookups).";
+        };
+      };
+
       repo = lib.mkOption {
         type = lib.types.str;
         default = "${env.home}/repos/personal/dotfiles";
@@ -735,6 +1059,22 @@ in
           Legacy curl notify only. Prefer telegram-bots.instances.agent.chat-ids when the
           agent bridge is enabled.
         '';
+      };
+
+      buttons = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Attach "Create GH Issue" / "Ignore" buttons to every alert (one pair per
+          alert batch). Needs telegram-bots.instances.agent; installs its
+          callbackCommand.
+        '';
+      };
+
+      issue-repo = lib.mkOption {
+        type = lib.types.str;
+        default = "danieloakman/dotfiles";
+        description = "GitHub repo (owner/name) the Create GH Issue button files into.";
       };
 
       token-file = lib.mkOption {
@@ -863,11 +1203,25 @@ in
         };
       };
 
+      systemd.tmpfiles.rules = [
+        "d ${userDir} 0755 ${env.user} users -"
+        "d ${alertsDir} 0755 ${env.user} users -"
+      ];
+
       my.services.appctl.services.vuln-monitor = {
         description = "vuln-monitor timers";
         units = [ "vuln-monitor.timer" ]
           ++ lib.optional feedsCfg.enable "vuln-monitor-feeds.timer";
         oomScoreAdjust = null;
+      };
+    }
+
+    {
+      # Leaf-level mkIf: buttonsOn reads instances.agent.enable, so the attr path
+      # itself must not be conditional.
+      my.services.telegram-bots.instances.agent.callbackCommand = lib.mkIf buttonsOn {
+        package = callbackPackage;
+        timeoutSec = 120;
       };
     }
 
@@ -910,10 +1264,8 @@ in
       ];
 
       # Timer-only: agent Reads $VULN_SKILL/SKILL.md from the store (not skill-dirs).
-      # Root oneshots call runuser; ensure worktree parent exists and is user-owned.
-      systemd.tmpfiles.rules = [
-        "d ${env.home}/.local/share/vuln-monitor 0755 ${env.user} users -"
-      ];
+      # Root oneshots call runuser; the user-owned ${userDir} (tmpfiles above)
+      # holds the worktree.
     })
   ]);
 }
