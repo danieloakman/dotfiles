@@ -8,6 +8,7 @@
 }:
 let
   cfg = config.my.programs.catt;
+  subnets = config.my.services.open-ports.trustedSubnets;
 in
 {
   options.my.programs.catt = {
@@ -17,10 +18,11 @@ in
       type = lib.types.bool;
       default = true;
       description = ''
-        Allow inbound UDP 5353 (mDNS) so catt/zeroconf can discover Chromecasts on the LAN.
-        catt does its own mDNS (no avahi daemon). Local-file casting still opens an
-        ephemeral HTTP port that is not covered here — prefer URL casts, or target a
-        device by IP with `catt -d <ip>`, when the LAN firewall blocks that server.
+        Allow inbound UDP 5353 (mDNS) from `my.services.open-ports.trustedSubnets`
+        only, so catt/zeroconf can discover Chromecasts on the home LAN.
+        catt does its own mDNS (no avahi daemon). Local-file casting needs an
+        inbound ephemeral HTTP port that this module does not open; URL casts and
+        `catt -d <ip>` work without it.
       '';
     };
   };
@@ -29,8 +31,20 @@ in
     any = {
       home-manager.users.${env.user}.home.packages = [ pkgs.catt ];
     };
-    linux = {
-      networking.firewall.allowedUDPPorts = lib.mkIf cfg.openFirewall [ 5353 ];
+    linux = lib.mkIf (cfg.openFirewall && subnets != [ ]) {
+      networking.firewall = {
+        extraInputRules = lib.concatMapStrings
+          (s: ''
+            ip saddr ${s} udp dport 5353 accept comment "my.programs.catt mDNS"
+          '')
+          subnets;
+        extraCommands = lib.concatMapStringsSep "\n"
+          (s: "iptables -A nixos-fw -s ${s} -p udp --dport 5353 -j nixos-fw-accept")
+          subnets;
+        extraStopCommands = lib.concatMapStringsSep "\n"
+          (s: "iptables -D nixos-fw -s ${s} -p udp --dport 5353 -j nixos-fw-accept || true")
+          subnets;
+      };
     };
   });
 }
