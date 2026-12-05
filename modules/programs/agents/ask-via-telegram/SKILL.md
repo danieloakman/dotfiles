@@ -36,6 +36,7 @@ telegram-bots --instance agent answer "$id" [--wait <secs>]
 - `--timeout <secs>`: default 600. Set it to how long the answer stays useful; async asks can use hours (e.g. 86400).
 - `--wake-bot <bot>` (async only): when the ask is answered, cancelled or expires, the daemon also sends that Orca bot a plain handoff `[telegram agent ask=<id> status=<status>]` followed by the key or text. Without it you must poll.
 - `--wake-chat <chat-id>` (needs `--wake-bot`): land the wake handoff in that chat of the bot instead of its Home chat (the default). Use it so the answer returns to the chat you are working in. Orca sets no env var with your chat id: run `orca bot chats` from your own chat and take the `id` of the row marked `"self": true`. Passes `--chat <id>` to `orca orchestration send`.
+- Orca bots: default to `--async --wake-bot <your bot name> --wake-chat <your chat id>`, so the answer is delivered to the chat you are working in and you can end your turn. Get the id with `orca bot chats` (the `"self": true` row). Keep the ask id in case the wake is missed.
 - Goes to `chatIds[0]` of the instance; override with `--chat-id` or `TELEGRAM_BOTS_CHAT_ID`.
 
 ## `answer` output and exit codes
