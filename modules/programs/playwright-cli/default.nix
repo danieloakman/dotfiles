@@ -43,6 +43,7 @@ let
     cp -R ${playwrightCli.skill}/. $out/
     chmod -R u+w $out
     python3 ${patchSkillPy} "$out/SKILL.md"
+    python3 ${../set-skill-frontmatter.py} "$out/SKILL.md"
   '';
 in
 {

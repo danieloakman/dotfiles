@@ -55,7 +55,8 @@ let
     {
       echo '---'
       echo 'name: gws'
-      echo 'description: "Google Workspace gateway (Drive, Calendar, Docs, Sheets, Chat, Meet, Forms, Tasks, Slides, Apps Script, Classroom, Keep, People, Admin; Gmail filters/watch). For Gmail search/read/attachments/send/reply/drafts/labels prefer the gmail-api skill. For Calendar events prefer the gcal-api skill. Load this skill first to access the indexed sub-skills."'
+      echo 'description: "Google Workspace (Drive, Docs, Sheets, Chat, Meet, Forms, etc.) via indexed gws sub-skills."'
+      echo 'disable-model-invocation: true'
       echo '---'
       echo ""
       echo '# Google Workspace skills'
