@@ -1,10 +1,7 @@
 ---
 name: zoho
-description: >-
-  Zoho CRM and Zoho Mail via zoho-crm / zoho-email CLIs (AU region). List,
-  search, get, create, update CRM leads/contacts/accounts/deals; list, search,
-  read, attachments, draft, send Mail. Prefer over browser automation. No
-  delete. Mail: draft by default; send needs --send.
+description: Zoho CRM and Zoho Mail (AU region) via the zoho-crm / zoho-email CLIs.
+disable-model-invocation: true
 ---
 
 # zoho
