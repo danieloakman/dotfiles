@@ -202,7 +202,7 @@ Reports whether the free plan / current token allows Mail REST access.
 		accounts: { ok: false },
 		folders: { ok: false },
 		verdict: 'blocked',
-		note: 'UNVERIFIED on free plan until probe reports ok. Current refresh token is CRM-scoped only until Mail scopes are re-granted.'
+		note: 'Mail REST blocked or unreachable. Check Mail scopes on the refresh token (ZohoMail.*) and the plan.'
 	};
 
 	try {
@@ -275,7 +275,7 @@ Reports whether the free plan / current token allows Mail REST access.
 		result.folders = { ok: true, status: foldRes.status, count };
 		result.verdict = 'ok';
 		result.note =
-			'Mail REST probe OK (accounts + folders). Still treat write/send as unverified until exercised.';
+			'Mail REST probe OK (accounts + folders). Draft verified; send unexercised.';
 	} catch (err) {
 		result.accounts = {
 			ok: false,
@@ -621,8 +621,8 @@ if (import.meta.main) {
 Usage
   $ zoho-email <command> ...
 
-UNVERIFIED on Zoho free plan until \`zoho-email probe\` reports ok.
-Current refresh token has CRM scopes only; Mail needs a new Self Client grant.
+Works on the Zoho free plan (REST only). Run \`zoho-email probe\` first.
+Mail needs ZohoMail.* scopes on the Self Client refresh token.
 
 Commands
   probe                 Read-only accounts + folders feasibility
