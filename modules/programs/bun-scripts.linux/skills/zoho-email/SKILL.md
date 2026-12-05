@@ -2,13 +2,13 @@
 name: zoho-email
 description: >-
   Zoho Mail REST CLI (list, search, read, attachments, draft, send) for the AU
-  region. UNVERIFIED on the free plan until zoho-email probe reports ok. Prefer
+  region. Works on the free plan (probe ok); send is unexercised. Prefer
   draft over send; send needs an explicit --send flag.
 ---
 
 # zoho-email
 
-**UNVERIFIED on Zoho free plan** until `zoho-email probe` returns `"verdict":"ok"`. The current refresh token is CRM-scoped only; Mail needs a new Self Client grant with:
+Verified on the Zoho free plan: `zoho-email probe` returns `"verdict":"ok"`, and list/read/draft work. `send` is unexercised. Needed OAuth scopes:
 
 `ZohoMail.accounts.READ,ZohoMail.folders.READ,ZohoMail.messages.READ,ZohoMail.messages.CREATE`
 
