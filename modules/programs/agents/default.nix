@@ -131,6 +131,14 @@ in
         disable-model-invocation skills (#52) and model-invoked ones alike.
       '';
     };
+    orca-bots = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ "pax" "victra" "brownfam" "sefi" ];
+      description = ''
+        Orca bot dir names (`~/.orca/bots/<name>`) that get a model-invocable
+        `ask-via-telegram` skill pointing at the global skill.
+      '';
+    };
     mcp = lib.mkOption {
       type = lib.types.attrsOf (lib.types.submodule mcpServerOpts);
       default = { };
@@ -228,6 +236,15 @@ in
                   (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dir))
           )
           cfg.skill-dirs
+        # Bot-local skill (model-invocable); bot dirs stay real so Orca can write beside them.
+        // lib.listToAttrs (
+          map
+            (bot: {
+              name = ".orca/bots/${bot}/skills/ask-via-telegram/SKILL.md";
+              value.source = ./ask-via-telegram-bot/SKILL.md;
+            })
+            cfg.orca-bots
+        )
         # Cursor `/name` stubs for all installed skills (see cursor-slash-stubs / #52).
         // lib.optionalAttrs cfg.cursor-slash-stubs (
           lib.listToAttrs (
@@ -242,6 +259,10 @@ in
               cursorSlashSkillNames
           )
         );
+
+        home.activation.agentsOrcaBotSkillDirs = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
+          ${lib.concatMapStringsSep "\n" (bot: "mkdir -p \"$HOME/.orca/bots/${bot}/skills/ask-via-telegram\"") cfg.orca-bots}
+        '';
 
         programs = {
           claude-code = {
