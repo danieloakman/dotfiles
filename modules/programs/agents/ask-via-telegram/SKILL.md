@@ -1,11 +1,10 @@
 ---
 name: ask-via-telegram
 description: >-
-  Ask the user for help over Telegram DM, blocking or async. Use when an agent
-  or bot is blocked on something only a human can do or decide (login, captcha,
-  2FA, approval, missing info, a choice between options). Invoke explicitly
-  with /ask-via-telegram; never ambient.
-disable-model-invocation: true
+  Ask Daniel via Telegram only when work is blocked on a human step you cannot
+  do yourself: browser login, captcha, 2FA, physical action, or an explicit
+  approve/deny. Not for status, clarification you can answer from context, or
+  ordinary questions.
 ---
 
 # Ask via Telegram
