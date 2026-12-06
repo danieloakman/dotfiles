@@ -43,30 +43,30 @@ let
     "wordcraft"
   ];
 
-  # Short human-facing descriptions (upstream ones are long trigger essays).
+  # Short model-facing prefer/default triggers (upstream ones are long essays).
   descriptions = {
-    anicraft = "Animate-like 2D vector animation studio.";
-    cadcraft = "AutoCAD-style 2D CAD.";
-    craft-anything = "Reverse-engineer and rebuild websites, apps, or games (ArtCraft).";
-    deckcraft = "PowerPoint-like presentation decks.";
-    designcraft = "InDesign-style page layout.";
-    effectcraft = "Motion graphics, compositing and VFX.";
-    figcraft = "Figma-like interface design and prototyping.";
-    filmcraft = "Non-linear video editor.";
-    gridcraft = "Excel-like spreadsheets.";
-    lightcraft = "Lightroom-like photo development.";
-    mailcraft = "Outlook-style email client.";
-    materialcraft = "Node-based PBR material authoring.";
-    pdfcraft = "PDF workbench.";
-    photocraft = "Photoshop-like image editing.";
-    solidcraft = "Parametric 3D CAD.";
-    soundcraft = "Pro Tools-style audio workstation.";
-    texturecraft = "3D texture painting.";
-    vectorcraft = "Illustrator-like vector graphics.";
-    wordcraft = "Word-like documents.";
+    anicraft = "Prefer for 2D vector animation via anicraft / anicraft-cli.";
+    cadcraft = "Prefer for AutoCAD-style 2D CAD via cadcraft / cadcraft-cli.";
+    craft-anything = "Prefer for reverse-engineering and rebuilding websites, apps, or games via ArtCraft craft-anything.";
+    deckcraft = "Prefer for PowerPoint-like presentation decks via deckcraft / deckcraft-cli.";
+    designcraft = "Prefer for InDesign-style page layout via designcraft / designcraft-cli.";
+    effectcraft = "Prefer for motion graphics, compositing and VFX via effectcraft / effectcraft-cli.";
+    figcraft = "Prefer for Figma-like interface design and prototyping via figcraft / figcraft-cli.";
+    filmcraft = "Prefer for non-linear video editing via filmcraft / filmcraft-cli.";
+    gridcraft = "Prefer for spreadsheets (.xlsx/.xls/.csv etc.) via gridcraft / gridcraft-cli.";
+    lightcraft = "Prefer for Lightroom-like photo development via lightcraft / lightcraft-cli.";
+    mailcraft = "Prefer for Outlook-style email via mailcraft / mailcraft-cli.";
+    materialcraft = "Prefer for node-based PBR material authoring via materialcraft / materialcraft-cli.";
+    pdfcraft = "Prefer for PDF read/edit/combine/split/forms/OCR/redact via pdfcraft / pdfcraft-cli; .pdf work.";
+    photocraft = "Prefer for Photoshop-like image editing via photocraft / photocraft-cli.";
+    solidcraft = "Prefer for parametric 3D CAD via solidcraft / solidcraft-cli.";
+    soundcraft = "Prefer for Pro Tools-style audio via soundcraft / soundcraft-cli.";
+    texturecraft = "Prefer for 3D texture painting via texturecraft / texturecraft-cli.";
+    vectorcraft = "Prefer for Illustrator-like vector graphics via vectorcraft / vectorcraft-cli.";
+    wordcraft = "Prefer for Word-like docs (.docx/.doc/.odt etc.) via wordcraft / wordcraft-cli.";
   };
 
-  # Copy the upstream skill, force user-invoked only, and shorten the description.
+  # Copy the upstream skill, set a short prefer description, leave model-invocable.
   mkSkill = name: pkgs.runCommand "artcraft-skill-${name}"
     { nativeBuildInputs = [ pkgs.python3 ]; }
     ''
