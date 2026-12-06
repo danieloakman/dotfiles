@@ -1,9 +1,8 @@
 # Agent skills for ArtCraft crafting apps (no MCP server).
-# Source: https://github.com/midasmatterhorn/artcraft-skills (MIT).
+# Inspired by https://github.com/midasmatterhorn/artcraft-skills (MIT), but installed
+# SKILL.md bodies are lean prefer + common-task CLI examples (upstream essays not shipped).
 # Independent of `my.programs.artcraft.<app>.enable`: skills are plain docs, so
 # they can be installed without the app (and vice versa). Requires agents.enable.
-# Bump: change rev, then `nix-prefetch-github midasmatterhorn artcraft-skills --rev <rev>`.
-# Installed SKILL.md bodies are lean (prefer + entry commands); upstream essays are not shipped.
 
 { config
 , lib
@@ -14,14 +13,7 @@
 let
   cfg = config.my.programs.artcraft.skills;
 
-  src = pkgs.fetchFromGitHub {
-    owner = "midasmatterhorn";
-    repo = "artcraft-skills";
-    rev = "3d9d6302cac836ad379337ae9ba7afe9cbdac01a";
-    hash = "sha256-q9TTj/E63B0VE0ZzsCQANWf6I5rpKdte25PbK1qRRRQ=";
-  };
-
-  # Directory name in the repo == skill name.
+  # Directory name == skill name (matches artcraft-skills layout / app names).
   skillNames = [
     "anicraft"
     "cadcraft"
@@ -106,9 +98,9 @@ let
       #  {"tool":"page_add_text","args":{"doc":0,"page":1,"text":"Hello","at":[72,72],"size":14}},
       #  {"tool":"doc_save","args":{"doc":0,"path":"out.pdf"}}]
 
-      # Image signature (Fill & Sign). Daniel's signature PNGs: ~/Sync/imgs/ (e.g. DJO-signature.png)
+      # Image signature (Fill & Sign). Paths in tool JSON are literal — HOME/~ are not expanded.
       # [{"tool":"doc_open","args":{"path":"in.pdf"}},
-      #  {"tool":"fill_sign_add","args":{"doc":0,"page":1,"type":"signature","path":"$HOME/Sync/imgs/DJO-signature.png","at":[72,400]}},
+      #  {"tool":"fill_sign_add","args":{"doc":0,"page":1,"type":"signature","path":"/path/to/signature.png","at":[72,400]}},
       #  {"tool":"doc_save","args":{"doc":0,"path":"signed.pdf","flatten_fill_sign":true}}]
 
       # Fill AcroForm fields
@@ -128,10 +120,11 @@ let
         --cmd 'text.insert={"text":"Hello from wordcraft"}' \
         --save out.docx
 
-      # Edit an existing file and export PDF in one run
-      wordcraft-cli run --file in.docx \
-        --cmd 'text.insert={"text":"\nAppendix"}' \
-        --save out.docx --save out.pdf
+      # Edit an existing file and save docx + pdf (only the script save list supports multiple outputs;
+      # a second --save flag is ignored — the CLI keeps the first only)
+      wordcraft-cli run --script - <<'SCRIPT'
+      {"file":"in.docx","commands":[{"command":"text.insert","params":{"text":"\nAppendix"}}],"save":["out.docx","out.pdf"]}
+      SCRIPT
       ```
     '';
     gridcraft = ''
@@ -154,12 +147,17 @@ let
     '';
   };
 
+  discoveryHint = name: cli:
+    if name == "pdfcraft" then
+      "`${cli} tools` / `${cli} --help`"
+    else
+      "`${cli} commands` / `${cli} --help` (pdfcraft uses `tools` instead of `commands`)";
+
   leanBody = name:
     let
       cli = if name == "craft-anything" then null else "${name}-cli";
-      entries =
-        if entryCommands ? ${name} then entryCommands.${name}
-        else if cli != null then ''
+      genericEntries =
+        if cli != null then ''
           ```bash
           ${cli} --help
           ${cli} commands 2>/dev/null || ${cli} tools 2>/dev/null || true
@@ -168,6 +166,10 @@ let
         else ''
           Use the ArtCraft **craft-anything** app workflow; there is no dedicated `*-cli` on PATH for this skill.
         '';
+      entries = entryCommands.${name} or genericEntries;
+      more =
+        if cli != null then discoveryHint name cli
+        else "in-app help";
     in
     ''
       ---
@@ -181,9 +183,8 @@ let
       ## Entry commands
       ${entries}
       ## Progressive disclosure
-      - Need schemas or the full tool/command list: run `${if cli != null then "${cli} tools` / `${cli} commands` / `${cli} --help" else "in-app help"}` — do not paste large catalogs into context.
+      - Need schemas or the full command/tool list: run ${more} — do not paste large catalogs into context.
       - Deeper docs: only Read further material when a specific API detail is required; prefer CLI discovery first.
-      - Upstream artcraft-skills pin `${src.rev}` is retained for optional reference extraction; this installed skill ships a lean body only (no version-audit encyclopedia).
     '';
 
   # Lean model-invocable skill: prefer description + short body (no upstream essay).
