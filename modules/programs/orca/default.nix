@@ -48,9 +48,9 @@ let
   # skill dirs (bodies stay version-matched on orcaSkillsSrc bumps) and only
   # rewrite the YAML `description` for the three default/discovery skills.
   orcaSkillShortDescriptions = {
-    orca-cli = "Operate Orca via the `orca` CLI: worktrees, terminals, repos, automations, embedded browser, and agent handoff/ask (including paired servers). Prefer over raw git worktree or Computer Use when Orca state is involved. Not for plain HTTP/API.";
-    orchestration = "Run Orca worker agents (fan-out, reviews, other-agent worktrees) when results come back; also when dispatched (Task/Dispatch IDs). One-way handoff or terminal/CLI: orca-cli. Local subagents stay local unless asked for Orca workers or a named agent.";
-    orca-computer-use = "Drive a local app GUI in the background via `orca computer` (a11y tree, clicks, typing, screenshots) only when shell/CLI/filesystem/HTTP cannot. Do not use for Orca's embedded browser (use orca-cli).";
+    orca-cli = "Operate Orca via the `orca` CLI ($orca-cli): Orca worktree, terminals, repos, automations, Orca browser, handoff/handover, ask another agent (paired servers). Prefer over raw git worktree or Computer Use when Orca state is involved. Not for plain HTTP/API.";
+    orchestration = "Use for /orchestration, fan-out/reviews, \"Have Codex/Claude review\", other-agent worktrees, or when you are a dispatched worker (Task/Dispatch IDs). One-way handoff → orca-cli. Local subagents stay local unless Orca workers or a named agent is asked.";
+    orca-computer-use = "Drive a local app GUI in the background via `orca computer` (accessibility tree, clicks, typing, screenshots) only when shell/CLI/filesystem/HTTP cannot. Not for Orca embedded browser (orca-cli).";
   };
 
   mkOrcaSkillDir =
