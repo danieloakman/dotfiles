@@ -44,6 +44,35 @@ let
     hash = "sha256-zOy7+2PrXQe/IqmX6mBwq/np7fd69grjhNZAnXnNp94=";
   };
 
+  # Always-on skill descriptions cost tokens every turn. Keep fetching upstream
+  # skill dirs (bodies stay version-matched on orcaSkillsSrc bumps) and only
+  # rewrite the YAML `description` for the three default/discovery skills.
+  orcaSkillShortDescriptions = {
+    orca-cli = "Operate Orca via the `orca` CLI ($orca-cli): Orca worktree, terminals, repos, automations, Orca browser, handoff/handover, ask another agent (paired servers). Prefer over raw git worktree or Computer Use when Orca state is involved. Not for plain HTTP/API.";
+    orchestration = "Use for /orchestration, fan-out/reviews, \"Have Codex/Claude review\", other-agent worktrees, or when you are a dispatched worker (Task/Dispatch IDs). One-way handoff → orca-cli. Local subagents stay local unless Orca workers or a named agent is asked.";
+    orca-computer-use = "Drive a local app GUI in the background via `orca computer` (accessibility tree, clicks, typing, screenshots) only when shell/CLI/filesystem/HTTP cannot. Not for Orca embedded browser (orca-cli).";
+  };
+
+  mkOrcaSkillDir =
+    name:
+    let
+      upstream = "${orcaSkillsSrc}/skills/${name}";
+      shortDescription = orcaSkillShortDescriptions.${name} or null;
+    in
+    if shortDescription == null then
+      upstream
+    else
+      pkgs.runCommand "orca-skill-${name}"
+        {
+          nativeBuildInputs = [ pkgs.python3 ];
+        }
+        ''
+          mkdir -p $out
+          cp -R ${upstream}/. $out/
+          chmod -R u+w $out
+          python3 ${../set-skill-frontmatter.py} "$out/SKILL.md" ${lib.escapeShellArg shortDescription}
+        '';
+
   # Desktop package autoPatchelfs the AppImage (no bwrap), so agent PTYs keep
   # privileges. Headless serve still uses the plain Node orca-server tarball.
   orcaUserData = "${env.home}/.config/orca";
@@ -236,7 +265,7 @@ in
           map
             (name: {
               inherit name;
-              value = "${orcaSkillsSrc}/skills/${name}";
+              value = mkOrcaSkillDir name;
             })
             cfg.skills
         );
