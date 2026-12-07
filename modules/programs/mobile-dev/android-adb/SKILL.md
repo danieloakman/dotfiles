@@ -1,10 +1,8 @@
 ---
 name: android-adb
 description: >-
-  Drive a physical Android phone over ADB with android-adb-* wrappers (unlock,
-  lock, info, screenshot, clear, launch, log, grant, screen-awake, connect). Invoke with
-  /android-adb for on-device testing or remote device control — not ambient chat.
-disable-model-invocation: true
+  Drive a physical Android phone over ADB (android-adb-* wrappers). Use when
+  testing an Android app or controlling a device on-device.
 ---
 
 # android-adb
