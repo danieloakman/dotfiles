@@ -1,7 +1,8 @@
 ---
 name: zoho
-description: Zoho CRM and Zoho Mail (AU region) via the zoho-crm / zoho-email CLIs.
-disable-model-invocation: true
+description: >-
+  Zoho CRM and Zoho Mail (AU) via zoho-crm / zoho-email. Use for Zoho leads,
+  contacts, accounts, deals, or Zoho email.
 ---
 
 # zoho

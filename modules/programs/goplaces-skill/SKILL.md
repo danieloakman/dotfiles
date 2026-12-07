@@ -1,9 +1,8 @@
 ---
 name: goplaces
 description: >-
-  Search, nearby, autocomplete, resolve, details, directions, route, or photo
-  via the goplaces CLI (Google Places + Routes).
-disable-model-invocation: true
+  Google Places and Routes via the goplaces CLI. Use for travel, destinations,
+  distances between places, or looking up details on a particular place.
 ---
 
 # goplaces

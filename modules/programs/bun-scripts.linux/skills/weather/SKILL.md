@@ -1,7 +1,6 @@
 ---
 name: weather
-description: Get daily or hourly forecasts via the weather CLI (Open-Meteo; no API key).
-disable-model-invocation: true
+description: Get forecasts via the weather CLI. Use when the user asks about the weather.
 ---
 
 # weather
