@@ -67,7 +67,7 @@ let
   agentSkillRoDirs =
     lib.map
       (name: "$HOME/.claude/skills/${name}")
-      (lib.attrNames (agentsCfg.skills // agentsCfg.skill-dirs));
+      agentsCfg.global-skills;
 
   # agent-sandbox masks $HOME; bind HM-managed git identity read-only at runtime.
   sharedRoFiles =
