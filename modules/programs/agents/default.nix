@@ -61,36 +61,9 @@ let
     ruleNames:
     lib.concatMapStrings (name: "@~/.claude/rules/${name}.md\n") (lib.sort lib.lessThan ruleNames);
 
-  # Cursor `/name` often fails to inject skill bodies from ~/.claude/skills
-  # (especially disable-model-invocation skills — #52; model-invoked can miss too).
-  # User-level ~/.cursor/commands/<name>.md still inject, so stub every installed
-  # skill to Read its SKILL.md. Names match what we symlink under ~/.claude/skills.
-  skillNamesFromDirs = lib.concatLists (
-    lib.mapAttrsToList
-      (
-        name: dir:
-          if builtins.pathExists "${dir}/SKILL.md" then
-            [ name ]
-          else if builtins.pathExists dir then
-            lib.concatLists
-              (
-                lib.mapAttrsToList
-                  (
-                    skillName: type:
-                      if type == "directory" && builtins.pathExists "${dir}/${skillName}/SKILL.md" then
-                        [ skillName ]
-                      else
-                        [ ]
-                  )
-                  (builtins.readDir dir)
-              )
-          else
-            [ ]
-      )
-      cfg.skill-dirs
-  );
-
-  cursorSlashSkillNames = lib.unique (skillNamesFromDirs ++ lib.attrNames cfg.skills);
+  # Cursor `/name` often fails to inject skill bodies from ~/.claude/skills,
+  # so stub every globally linked skill to Read its SKILL.md.
+  cursorSlashSkillNames = cfg.global-skills;
 
   cursorSlashCommandText =
     name: ''
@@ -115,12 +88,12 @@ in
     skills = lib.mkOption {
       type = lib.types.attrsOf (lib.types.oneOf [ lib.types.path lib.types.str ]);
       default = { };
-      description = "Skills to add for all AI agents (Cursor, Claude, etc). Skills are defined as strings or paths to files.";
+      description = "Skills (SKILL.md string or file path) added to the agent-skills store; linked globally only if in `global-skills`.";
     };
     skill-dirs = lib.mkOption {
       type = lib.types.attrsOf lib.types.path;
       default = { };
-      description = "Skill directories to add for all AI agents. If a directory contains a SKILL.md it is treated as a single skill; otherwise each subdirectory is symlinked individually.";
+      description = "Skill directories added to the agent-skills store; linked globally only if in `global-skills`. If a directory contains a SKILL.md it is treated as a single skill; otherwise each subdirectory is symlinked individually.";
     };
     cursor-slash-stubs = lib.mkOption {
       type = lib.types.bool;
@@ -204,30 +177,16 @@ in
             };
           })
           config.programs.claude-code.rules
-        // lib.concatMapAttrs
-          # If the dir is a single skill (has SKILL.md), symlink it directly; otherwise
-          # treat it as a collection and symlink each subdirectory individually.
-          (
-            name: dir:
-              if builtins.pathExists "${dir}/SKILL.md" then
-                {
-                  ".claude/skills/${name}" = {
-                    source = dir;
-                    recursive = true;
-                  };
-                }
-              else
-                lib.mapAttrs'
-                  (skillName: _: {
-                    name = ".claude/skills/${skillName}";
-                    value = {
-                      source = "${dir}/${skillName}";
-                      recursive = true;
-                    };
-                  })
-                  (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dir))
-          )
-          cfg.skill-dirs
+        # Only `global-skills` are linked; the rest live in the agent-skills store.
+        // lib.listToAttrs (map
+          (name: {
+            name = ".claude/skills/${name}";
+            value = {
+              source = cfg.skill-registry.${name};
+              recursive = true;
+            };
+          })
+          cfg.global-skills)
         # Cursor `/name` stubs for all installed skills (see cursor-slash-stubs / #52).
         // lib.optionalAttrs cfg.cursor-slash-stubs (
           lib.listToAttrs (
@@ -246,8 +205,6 @@ in
         programs = {
           claude-code = {
             inherit (cfg) rules;
-            # At the moment, cursor supports finding skills in the .claude/skills directory, as do many other agents.
-            inherit (cfg) skills;
             # mcpServers requires a non-null package; Darwin uses Homebrew for the binary.
           }
           // lib.optionalAttrs (env.platform != "darwin") {
