@@ -1,9 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import { parseDmiMode } from './agent-skills';
+import {
+	changedPairs,
+	checkInteractive,
+	installCandidates,
+	parseDmiMode,
+	updateLabel
+} from './agent-skills';
 
 const SCRIPT = join(import.meta.dir, 'agent-skills.ts');
 
@@ -27,8 +33,10 @@ function setup() {
 			env: { ...process.env, AGENT_SKILLS_MANIFEST: manifest },
 			stdin: 'ignore'
 		});
+	const write = (n: string, body: string, fm = '') =>
+		writeFileSync(join(store, n, 'SKILL.md'), `---\nname: ${n}\n${fm}---\n${body}\n`);
 	const md = (n: string) => readFileSync(join(out, n, 'SKILL.md'), 'utf8');
-	return { run, md, store };
+	return { run, md, store, out, manifest, write, root };
 }
 
 describe('parseDmiMode', () => {
@@ -69,5 +77,119 @@ describe('agent-skills cli', () => {
 		expect(md('b')).toContain('disable-model-invocation: true');
 		expect(run('update', 'a', 'b', '--no-dmi').exitCode).toBe(0);
 		expect(md('a')).not.toContain('disable-model-invocation');
+	});
+});
+
+const DMI = 'disable-model-invocation: true';
+const flags = { force: false, missing: false, interactive: true, dmi: 'preserve' as const };
+
+describe('checkInteractive', () => {
+	const exitsWith = (fn: () => void) => {
+		const orig = process.exit;
+		process.exit = ((c?: number) => {
+			throw new Error(`exit ${c}`);
+		}) as typeof process.exit;
+		try {
+			expect(fn).toThrow('exit 1');
+		} finally {
+			process.exit = orig;
+		}
+	};
+	test('rejects names, force, missing, no tty', () => {
+		exitsWith(() => checkInteractive(['a'], flags, true));
+		exitsWith(() => checkInteractive([], { ...flags, force: true }, true));
+		exitsWith(() => checkInteractive([], { ...flags, missing: true }, true));
+		exitsWith(() => checkInteractive([], flags, false));
+	});
+	test('accepts clean interactive; ignores when off', () => {
+		checkInteractive([], flags, true);
+		checkInteractive(['a'], { ...flags, interactive: false }, false);
+	});
+});
+
+describe('dmi normalisation', () => {
+	test('install omit / --no-dmi strips store DMI; --dmi keeps it', () => {
+		const { run, md, write } = setup();
+		write('a', 'v1', `${DMI}\n`);
+		expect(run('install', 'a').exitCode).toBe(0);
+		expect(md('a')).not.toContain(DMI);
+		expect(run('install', 'a', '--force', '--no-dmi').exitCode).toBe(0);
+		expect(md('a')).not.toContain(DMI);
+		expect(run('install', 'a', '--force', '--dmi').exitCode).toBe(0);
+		expect(md('a')).toContain(DMI);
+	});
+
+	test('update --no-dmi and preserve-off strip store DMI', () => {
+		const { run, md, write } = setup();
+		expect(run('install', 'a').exitCode).toBe(0);
+		write('a', 'v2', `${DMI}\n`);
+		expect(run('update', 'a').exitCode).toBe(0);
+		expect(md('a')).not.toContain(DMI);
+		expect(run('update', 'a', '--dmi').exitCode).toBe(0);
+		expect(run('update', 'a', '--no-dmi').exitCode).toBe(0);
+		expect(md('a')).not.toContain(DMI);
+	});
+});
+
+describe('previous names', () => {
+	const renamed = () => {
+		const ctx = setup();
+		// installed under old name "a-old"; store now calls it "a"
+		mkdirSync(join(ctx.out, 'a-old'), { recursive: true });
+		writeFileSync(join(ctx.out, 'a-old', 'SKILL.md'), `---\nname: a-old\n${DMI}\n---\nv1\n`);
+		writeFileSync(
+			ctx.manifest,
+			JSON.stringify({
+				skills: {
+					a: { path: join(ctx.store, 'a'), 'previous-names': ['a-old'] },
+					b: { path: join(ctx.store, 'b') }
+				}
+			})
+		);
+		return ctx;
+	};
+
+	test('install without --force errors; with --force replaces old dir', () => {
+		const { run, out } = renamed();
+		const r = run('install', 'a');
+		expect(r.exitCode).not.toBe(0);
+		expect(r.stderr.toString()).toContain('a-old');
+		expect(existsSync(join(out, 'a'))).toBe(false);
+		expect(run('install', 'a', '--force').exitCode).toBe(0);
+		expect(existsSync(join(out, 'a'))).toBe(true);
+		expect(existsSync(join(out, 'a-old'))).toBe(false);
+	});
+
+	test('multi-name rename update preserves / clears / sets DMI and removes old dir', () => {
+		const a = renamed();
+		expect(a.run('install', 'b').exitCode).toBe(0);
+		expect(a.run('update', 'a', 'b').exitCode).toBe(0);
+		expect(a.md('a')).toContain(DMI);
+		expect(existsSync(join(a.out, 'a-old'))).toBe(false);
+		const b = renamed();
+		expect(b.run('update', 'a', '--no-dmi').exitCode).toBe(0);
+		expect(b.md('a')).not.toContain(DMI);
+		const c = renamed();
+		expect(c.run('update', 'a', '--dmi').exitCode).toBe(0);
+		expect(c.md('a')).toContain(DMI);
+	});
+
+	test('candidate helpers and labels', async () => {
+		const { out, store, write, run } = renamed();
+		const st = {
+			a: { path: join(store, 'a'), previousNames: ['a-old'] },
+			b: { path: join(store, 'b'), previousNames: [] }
+		};
+		const t = { dir: out };
+		expect(installCandidates(st, t)).toEqual(['b']);
+		expect(run('install', 'b').exitCode).toBe(0);
+		const pairs = changedPairs(st, t);
+		expect(pairs).toEqual([{ old: 'a-old', sname: 'a', renamed: true }]);
+		expect(updateLabel(pairs[0]!, t)).toBe('a [renamed was a-old] dmi');
+		// identical install with only DMI differing is omitted; content change is listed
+		write('b', 'v1', `${DMI}\n`);
+		expect(changedPairs(st, t).map((p) => p.sname)).toEqual(['a']);
+		write('b', 'v2');
+		expect(updateLabel(changedPairs(st, t)[1]!, t)).toBe('b [changed]');
 	});
 });

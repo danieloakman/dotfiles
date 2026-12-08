@@ -72,3 +72,5 @@ skill. With `-o`, there is no mirror.
 2. If a missing store skill would help: propose name + target; wait for Daniel.
 3. After approval: `agent-skills install <name>` (add `--dmi` / `--force` /
    `--missing` only when the ask calls for them).
+4. Refresh: `agent-skills update <name...>` (keeps DMI unless `--dmi` / `--no-dmi`);
+   in a terminal, `-i` on `install` / `update` picks from a list.

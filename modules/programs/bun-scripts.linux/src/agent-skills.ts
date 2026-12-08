@@ -93,6 +93,15 @@ function setDmi(skillMd: string): void {
 	writeFileSync(skillMd, out);
 }
 
+/** Make the DMI key match `want`, regardless of what the store copy had. */
+function normalizeDmi(skillMd: string, want: boolean): void {
+	if (!isFile(skillMd)) return;
+	const text = readFileSync(skillMd, 'utf8');
+	if (want) return setDmi(skillMd);
+	const out = stripDmi(text);
+	if (out !== text) writeFileSync(skillMd, out);
+}
+
 function readDmi(skillMd: string): boolean {
 	if (!isFile(skillMd)) return false;
 	return frontmatterLines(readFileSync(skillMd, 'utf8')).some((l) =>
@@ -283,7 +292,7 @@ function publish(
 	const oldLinks = new Map<string, string>();
 	try {
 		copyTree(store[sname]!.path, stage);
-		if (dmi) setDmi(join(stage, 'SKILL.md'));
+		normalizeDmi(join(stage, 'SKILL.md'), dmi);
 		for (const n of new Set([sname, ...replaces])) {
 			const d = join(t.dir, n);
 			if (present(d)) {
@@ -337,7 +346,7 @@ export function parseDmiMode(args: string[]): DmiMode {
 /** Validate -i against names and other flags; exits on misuse. */
 export function checkInteractive(names: string[], f: Flags, tty: boolean): void {
 	if (!f.interactive) return;
-	if (!tty) exit('agent-skills: --interactive needs a TTY (stdin and stdout)');
+	if (!tty) exit('agent-skills: --interactive needs a TTY (stdin and stderr)');
 	if (names.length) exit('agent-skills: --interactive cannot be combined with skill names');
 	if (f.force || f.missing)
 		exit('agent-skills: --force/--missing cannot be combined with --interactive');
@@ -348,8 +357,8 @@ interface Choice {
 	label: string;
 }
 
-/** Multiselect, default none. Returns [] on cancel or empty selection. */
-async function pick(message: string, choices: Choice[]): Promise<string[]> {
+/** Multiselect, default none. Returns null on cancel, [] on empty selection. */
+async function pick(message: string, choices: Choice[]): Promise<string[] | null> {
 	const result = await multiselect({
 		message,
 		options: choices,
@@ -358,46 +367,69 @@ async function pick(message: string, choices: Choice[]): Promise<string[]> {
 	});
 	if (isCancel(result)) {
 		cancel('Cancelled.', { output: process.stderr });
-		return [];
+		return null;
 	}
 	return result;
+}
+
+/** Store skills not installed at the target (previous names count as installed). */
+export function installCandidates(store: Store, t: Target): string[] {
+	return Object.keys(store)
+		.sort()
+		.filter((n) => ![n, ...store[n]!.previousNames].some((o) => present(join(t.dir, o))));
 }
 
 async function cmdInstall(names: string[], f: Flags): Promise<void> {
 	const store = loadStore();
 	const t = resolveTarget(f.output)!;
-	const isInstalled = (sname: string) =>
-		[sname, ...store[sname]!.previousNames].some((n) => present(join(t.dir, n)));
+	const oldDirs = (sname: string) =>
+		store[sname]!.previousNames.filter((n) => present(join(t.dir, n)));
 	if (f.interactive) {
-		const choices = Object.keys(store)
-			.sort()
-			.filter((n) => !isInstalled(n))
-			.map((n) => ({ value: n, label: n }));
+		const choices = installCandidates(store, t).map((n) => ({ value: n, label: n }));
 		if (!choices.length) return void console.log('nothing to install');
-		names = await pick('Install skills', choices);
-		if (!names.length) return void console.log('nothing selected');
+		const picked = await pick('Install skills', choices);
+		if (!picked) return;
+		if (!picked.length) return void console.log('nothing selected');
+		names = picked;
 	} else if (!names.length) exit('agent-skills: install needs at least one skill name');
 	for (const name of names) {
 		const sname = lookupRequest(store, name);
-		if (f.missing && isInstalled(sname)) {
+		const olds = oldDirs(sname);
+		if (f.missing && (olds.length || present(join(t.dir, sname)))) {
 			console.log(`skip ${sname} (already installed)`);
 			continue;
 		}
 		const dest = join(t.dir, sname);
-		if (present(dest) && !f.force) exit(`agent-skills: ${dest} exists; use --force`);
-		publish(store, t, sname, f.dmi === 'set', f.force);
+		if (!f.force) {
+			if (present(dest)) exit(`agent-skills: ${dest} exists; use --force`);
+			if (olds.length)
+				exit(`agent-skills: ${sname} exists as ${olds.join(', ')} in ${t.dir}; use --force`);
+		}
+		publish(store, t, sname, f.dmi === 'set', f.force, olds);
 		console.log(`installed ${sname} -> ${dest}`);
 	}
 }
 
 /** Installed skills that differ from the store or are renamed there. */
-function changedPairs(store: Store, t: Target): { old: string; sname: string; renamed: boolean }[] {
+export function changedPairs(
+	store: Store,
+	t: Target
+): { old: string; sname: string; renamed: boolean }[] {
 	return installedNames(t).flatMap((old) => {
 		const sname = resolveInstalled(store, old);
 		if (!sname) return [];
 		const renamed = old !== sname;
 		return renamed || diffOne(store, old, sname, t, true) ? [{ old, sname, renamed }] : [];
 	});
+}
+
+export function updateLabel(
+	c: { old: string; sname: string; renamed: boolean },
+	t: Target
+): string {
+	const tag = c.renamed ? `renamed was ${c.old}` : 'changed';
+	const dmi = readDmi(join(t.dir, c.old, 'SKILL.md')) ? ' dmi' : '';
+	return `${c.sname} [${tag}]${dmi}`;
 }
 
 async function cmdUpdate(names: string[], f: Flags): Promise<void> {
@@ -409,12 +441,9 @@ async function cmdUpdate(names: string[], f: Flags): Promise<void> {
 		if (!cands.length) return void console.log('nothing to update');
 		const picked = await pick(
 			'Update skills',
-			cands.map((c) => {
-				const tag = c.renamed ? `renamed was ${c.old}` : 'changed';
-				const dmi = readDmi(join(t.dir, c.old, 'SKILL.md')) ? ' dmi' : '';
-				return { value: c.old, label: `${c.sname} [${tag}]${dmi}` };
-			})
+			cands.map((c) => ({ value: c.old, label: updateLabel(c, t) }))
 		);
+		if (!picked) return;
 		if (!picked.length) return void console.log('nothing selected');
 		pairs = picked.map((old) => [old, resolveInstalled(store, old)!]);
 	} else if (names.length) {
@@ -618,7 +647,7 @@ if (import.meta.main) {
 	}
 	const f: Flags = { ...cli.flags, dmi: parseDmiMode(process.argv.slice(2)) };
 	if (cmd === 'install' || cmd === 'i' || cmd === 'update' || cmd === 'u')
-		checkInteractive(rest, f, !!process.stdin.isTTY && !!process.stdout.isTTY);
+		checkInteractive(rest, f, !!process.stdin.isTTY && !!process.stderr.isTTY);
 	else if (f.interactive) exit(`agent-skills: --interactive only applies to install and update`);
 	switch (cmd) {
 		case 'install':
