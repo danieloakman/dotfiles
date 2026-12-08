@@ -108,7 +108,7 @@ in
   options.my.programs.agents = {
     global-skills = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ "retro" "grilling" "writing-for-agents" "handoff" ];
+      default = [ "retro" "grilling" "writing-for-agents" "handoff" "agent-skills" ];
       description = ''
         Skills linked into ~/.claude/skills for every agent. All other declared
         skills stay in the store and are installed per project / bot with
