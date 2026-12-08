@@ -16,9 +16,20 @@ let
     cfg.skill-dirs;
 
   # skills: SKILL.md contents (string) or a SKILL.md file path.
+  # Nested store-path *strings* (fetch + "/…/SKILL.md") fail lib.isStorePath
+  # (only top-level /nix/store/<hash>-name matches). Without this, writeTextDir
+  # treats the path string as the markdown body → no YAML frontmatter.
   fileEntries = lib.mapAttrs
     (name: v:
-      if builtins.isPath v || lib.isStorePath v then
+      let
+        asFilePath =
+          (builtins.isPath v || lib.isStorePath v)
+          || (builtins.isString v
+            && lib.hasPrefix builtins.storeDir v
+            && builtins.pathExists v
+            && !builtins.pathExists "${v}/.");
+      in
+      if asFilePath then
         pkgs.runCommand "skill-${name}" { } ''
           mkdir -p $out
           cp ${v} $out/SKILL.md
