@@ -157,12 +157,12 @@ in
       type = lib.types.attrsOf (lib.types.listOf lib.types.str);
       default = { };
       description = ''
-      Rename aliases for skills not declared via `skill-defs` (name -> old
-      names). Fed to the agent-skills manifest. RENAMING A SKILL: keep the old
-      name here (and in SKILL.md `previous-names:` frontmatter if you own the
-      file) forever-ish, otherwise `agent-skills update/diff` can no longer
-      match existing installs to the renamed store skill and they are left
-      stale. Never reuse an old name for a different skill.
+        Rename aliases for skills not declared via `skill-defs` (name -> old
+        names). Fed to the agent-skills manifest. RENAMING A SKILL: keep the old
+        name here (and in SKILL.md `previous-names:` frontmatter if you own the
+        file) forever-ish, otherwise `agent-skills update/diff` can no longer
+        match existing installs to the renamed store skill and they are left
+        stale. Never reuse an old name for a different skill.
       '';
     };
 
@@ -180,10 +180,10 @@ in
         brownfam = [ "ask-via-telegram" ];
       };
       description = ''
-      Orca bot (dir name under ~/.orca/bots) -> skills copied into
-      `<bot>/skills` on HM activation when missing. Existing copies are never
-      overwritten (use `agent-skills update -o`). Bots that do not exist on
-      the host and skills not in the store are skipped.
+        Orca bot (dir name under ~/.orca/bots) -> skills copied into
+        `<bot>/skills` on HM activation when missing. Existing copies are never
+        overwritten (use `agent-skills update -o`). Bots that do not exist on
+        the host and skills not in the store are skipped.
       '';
     };
 
@@ -215,17 +215,17 @@ in
       home.packages = [ agentSkills ];
 
       home.activation.agentSkillsBots = lib.mkIf (botInstalls != { }) (lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      bots="$HOME/.orca/bots"
-      ${lib.concatStrings (lib.mapAttrsToList (bot: names: ''
-          if [ -d "$bots/${bot}" ]; then
-            for n in ${lib.escapeShellArgs names}; do
-              if [ ! -e "$bots/${bot}/skills/$n" ]; then
-                $DRY_RUN_CMD ${agentSkills}/bin/agent-skills install "$n" -o "$bots/${bot}/skills" \
-                  || echo "agent-skills: bot ${bot}: install $n failed"
-              fi
-            done
-          fi
-        '') botInstalls)}
+        bots="$HOME/.orca/bots"
+        ${lib.concatStrings (lib.mapAttrsToList (bot: names: ''
+            if [ -d "$bots/${bot}" ]; then
+              for n in ${lib.escapeShellArgs names}; do
+                if [ ! -e "$bots/${bot}/skills/$n" ]; then
+                  $DRY_RUN_CMD ${agentSkills}/bin/agent-skills install "$n" -o "$bots/${bot}/skills" \
+                    || echo "agent-skills: bot ${bot}: install $n failed"
+                fi
+              done
+            fi
+          '') botInstalls)}
       '');
     };
   };
