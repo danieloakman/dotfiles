@@ -16,6 +16,9 @@ in
       avahi = {
         enable = true;
         nssmdns4 = true;
+        # mDNS is opened below, scoped to trustedSubnets (not globally).
+        openFirewall = false;
+        ipv6 = false;
       };
     };
 

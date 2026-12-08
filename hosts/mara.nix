@@ -75,6 +75,7 @@ in
       # };
     };
     services = {
+      open-ports.trustedSubnets = [ "192.168.68.0/22" ]; # real home LAN (default is 192.168.1.0/24)
       dns-ad-block = {
         enable = true;
         # opt-in: per-device DNS → mara Tailscale IP.
