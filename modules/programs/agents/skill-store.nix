@@ -80,6 +80,7 @@ let
   ];
 
   manifest = pkgs.writeText "agent-skills-manifest.json" (builtins.toJSON {
+    globalSkills = cfg.global-skills;
     skills = lib.mapAttrs
       (name: path: {
         path = "${path}";

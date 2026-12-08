@@ -1,4 +1,5 @@
 #! bun
+import { cancel, isCancel, multiselect } from '@clack/prompts';
 import { execFileSync } from 'child_process';
 import {
 	chmodSync,
@@ -31,6 +32,10 @@ interface StoreSkill {
 	previousNames: string[];
 }
 type Store = Record<string, StoreSkill>;
+
+/** Skill names HM links globally (from the manifest `globalSkills`). */
+let globalSkills = new Set<string>();
+export const setGlobalSkills = (names: string[]) => (globalSkills = new Set(names));
 
 interface Target {
 	dir: string;
@@ -90,6 +95,15 @@ function setDmi(skillMd: string): void {
 	const out = withDmi(readFileSync(skillMd, 'utf8'));
 	if (out === null) exit(`agent-skills: ${skillMd}: no YAML frontmatter, cannot set ${DMI_KEY}`);
 	writeFileSync(skillMd, out);
+}
+
+/** Make the DMI key match `want`, regardless of what the store copy had. */
+function normalizeDmi(skillMd: string, want: boolean): void {
+	if (!isFile(skillMd)) return;
+	const text = readFileSync(skillMd, 'utf8');
+	if (want) return setDmi(skillMd);
+	const out = stripDmi(text);
+	if (out !== text) writeFileSync(skillMd, out);
 }
 
 function readDmi(skillMd: string): boolean {
@@ -169,8 +183,10 @@ function loadStore(): Store {
 	const manifest = process.env.AGENT_SKILLS_MANIFEST;
 	if (!manifest) exit('agent-skills: AGENT_SKILLS_MANIFEST is not set');
 	const data = JSON.parse(readFileSync(manifest, 'utf8')) as {
+		globalSkills?: string[];
 		skills: Record<string, { path: string; 'previous-names'?: string[] }>;
 	};
+	setGlobalSkills(data.globalSkills ?? []);
 	const store: Store = {};
 	for (const [name, ent] of Object.entries(data.skills)) {
 		const md = join(ent.path, 'SKILL.md');
@@ -282,7 +298,7 @@ function publish(
 	const oldLinks = new Map<string, string>();
 	try {
 		copyTree(store[sname]!.path, stage);
-		if (dmi) setDmi(join(stage, 'SKILL.md'));
+		normalizeDmi(join(stage, 'SKILL.md'), dmi);
 		for (const n of new Set([sname, ...replaces])) {
 			const d = join(t.dir, n);
 			if (present(d)) {
@@ -314,39 +330,136 @@ function publish(
 	for (const bak of backups.values()) removePath(bak);
 }
 
+type DmiMode = 'set' | 'clear' | 'preserve';
+
 interface Flags {
 	output?: string;
 	force: boolean;
-	dmi: boolean;
+	dmi: DmiMode;
 	missing: boolean;
+	interactive: boolean;
 }
 
-function cmdInstall(names: string[], f: Flags): void {
-	if (!names.length) exit('agent-skills: install needs at least one skill name');
+/** Derive tri-state from raw argv (meow folds `--no-dmi` into `dmi=false`). */
+export function parseDmiMode(args: string[]): DmiMode {
+	const argv = args.slice(0, args.includes('--') ? args.indexOf('--') : undefined);
+	const on = argv.includes('--dmi');
+	const off = argv.includes('--no-dmi');
+	if (on && off) exit('agent-skills: --dmi and --no-dmi are mutually exclusive');
+	return on ? 'set' : off ? 'clear' : 'preserve';
+}
+
+/** Validate -i against names and other flags; exits on misuse. */
+export function checkInteractive(names: string[], f: Flags, tty: boolean): void {
+	if (!f.interactive) return;
+	if (!tty) exit('agent-skills: --interactive needs a TTY (stdin and stderr)');
+	if (names.length) exit('agent-skills: --interactive cannot be combined with skill names');
+	if (f.force || f.missing)
+		exit('agent-skills: --force/--missing cannot be combined with --interactive');
+}
+
+interface Choice {
+	value: string;
+	label: string;
+}
+
+/** Multiselect, default none. Returns null on cancel, [] on empty selection. */
+async function pick(message: string, choices: Choice[]): Promise<string[] | null> {
+	const result = await multiselect({
+		message,
+		options: choices,
+		required: false,
+		output: process.stderr
+	});
+	if (isCancel(result)) {
+		cancel('Cancelled.', { output: process.stderr });
+		return null;
+	}
+	return result;
+}
+
+/** Non-global store skills not installed at the target (previous names count as installed). */
+export function installCandidates(store: Store, t: Target): string[] {
+	return Object.keys(store)
+		.sort()
+		.filter((n) => !globalSkills.has(n))
+		.filter((n) => ![n, ...store[n]!.previousNames].some((o) => present(join(t.dir, o))));
+}
+
+async function cmdInstall(names: string[], f: Flags): Promise<void> {
 	const store = loadStore();
 	const t = resolveTarget(f.output)!;
+	const oldDirs = (sname: string) =>
+		store[sname]!.previousNames.filter((n) => present(join(t.dir, n)));
+	if (f.interactive) {
+		const choices = installCandidates(store, t).map((n) => ({ value: n, label: n }));
+		if (!choices.length) return void console.log('nothing to install');
+		const picked = await pick('Install skills', choices);
+		if (!picked) return;
+		if (!picked.length) return void console.log('nothing selected');
+		names = picked;
+	} else if (!names.length) exit('agent-skills: install needs at least one skill name');
 	for (const name of names) {
 		const sname = lookupRequest(store, name);
-		if (f.missing && [sname, ...store[sname]!.previousNames].some((n) => present(join(t.dir, n)))) {
+		const olds = oldDirs(sname);
+		if (f.missing && (olds.length || present(join(t.dir, sname)))) {
 			console.log(`skip ${sname} (already installed)`);
 			continue;
 		}
 		const dest = join(t.dir, sname);
-		if (present(dest) && !f.force) exit(`agent-skills: ${dest} exists; use --force`);
-		publish(store, t, sname, f.dmi, f.force);
+		if (!f.force) {
+			if (present(dest)) exit(`agent-skills: ${dest} exists; use --force`);
+			if (olds.length)
+				exit(`agent-skills: ${sname} exists as ${olds.join(', ')} in ${t.dir}; use --force`);
+		}
+		publish(store, t, sname, f.dmi === 'set', f.force, olds);
 		console.log(`installed ${sname} -> ${dest}`);
 	}
 }
 
-function cmdUpdate(name: string | undefined, f: Flags): void {
+/** Installed skills that differ from the store or are renamed there. */
+export function changedPairs(
+	store: Store,
+	t: Target
+): { old: string; sname: string; renamed: boolean }[] {
+	return installedNames(t).flatMap((old) => {
+		const sname = resolveInstalled(store, old);
+		if (!sname) return [];
+		const renamed = old !== sname;
+		return renamed || diffOne(store, old, sname, t, true) ? [{ old, sname, renamed }] : [];
+	});
+}
+
+export function updateLabel(
+	c: { old: string; sname: string; renamed: boolean },
+	t: Target
+): string {
+	const tag = c.renamed ? `renamed was ${c.old}` : 'changed';
+	const dmi = readDmi(join(t.dir, c.old, 'SKILL.md')) ? ' dmi' : '';
+	return `${c.sname} [${tag}]${dmi}`;
+}
+
+async function cmdUpdate(names: string[], f: Flags): Promise<void> {
 	const store = loadStore();
 	const t = resolveTarget(f.output)!;
 	let pairs: [string, string][];
-	if (name) {
-		const sname = lookupRequest(store, name);
-		const cands = installedNames(t).filter((n) => resolveInstalled(store, n) === sname);
-		if (!cands.length) exit(`agent-skills: ${sname} is not installed in ${t.dir}`);
-		pairs = cands.map((c) => [c, sname]);
+	if (f.interactive) {
+		const cands = changedPairs(store, t);
+		if (!cands.length) return void console.log('nothing to update');
+		const picked = await pick(
+			'Update skills',
+			cands.map((c) => ({ value: c.old, label: updateLabel(c, t) }))
+		);
+		if (!picked) return;
+		if (!picked.length) return void console.log('nothing selected');
+		pairs = picked.map((old) => [old, resolveInstalled(store, old)!]);
+	} else if (names.length) {
+		pairs = names.flatMap((name) => {
+			const sname = lookupRequest(store, name);
+			const cands = installedNames(t).filter((n) => resolveInstalled(store, n) === sname);
+			if (!cands.length) exit(`agent-skills: ${sname} is not installed in ${t.dir}`);
+			return cands.map((c) => [c, sname] as [string, string]);
+		});
 	} else {
 		pairs = installedNames(t).flatMap((n) => {
 			const s = resolveInstalled(store, n);
@@ -355,7 +468,8 @@ function cmdUpdate(name: string | undefined, f: Flags): void {
 	}
 	if (!pairs.length) return void console.log('nothing to update');
 	for (const [old, sname] of pairs) {
-		const dmi = readDmi(join(t.dir, old, 'SKILL.md'));
+		const dmi =
+			f.dmi === 'set' ? true : f.dmi === 'clear' ? false : readDmi(join(t.dir, old, 'SKILL.md'));
 		publish(store, t, sname, dmi, true, old !== sname ? [old] : []);
 		console.log(`updated ${sname}${old !== sname ? ` (was ${old})` : ''}`);
 	}
@@ -396,7 +510,14 @@ function readText(p: string, isMd: boolean): string | null {
 	return isMd ? stripDmi(text) : text;
 }
 
-function diffOne(store: Store, installed: string, sname: string, t: Target): boolean {
+function diffOne(
+	store: Store,
+	installed: string,
+	sname: string,
+	t: Target,
+	quiet = false
+): boolean {
+	const log = quiet ? () => {} : console.log;
 	const inst = join(t.dir, installed);
 	const src = store[sname]!.path;
 	let differs = false;
@@ -404,10 +525,10 @@ function diffOne(store: Store, installed: string, sname: string, t: Target): boo
 		const a = join(inst, rel);
 		const b = join(src, rel);
 		if (!present(a)) {
-			console.log(`only in store: store/${sname}/${rel}`);
+			log(`only in store: store/${sname}/${rel}`);
 			differs = true;
 		} else if (!present(b)) {
-			console.log(`only installed: installed/${installed}/${rel}`);
+			log(`only installed: installed/${installed}/${rel}`);
 			differs = true;
 		} else {
 			const md = rel === 'SKILL.md';
@@ -415,17 +536,17 @@ function diffOne(store: Store, installed: string, sname: string, t: Target): boo
 			const tb = readText(b, md);
 			if (ta === null || tb === null) {
 				if (!readFileSync(a).equals(readFileSync(b))) {
-					console.log(`binary files differ: ${rel}`);
+					log(`binary files differ: ${rel}`);
 					differs = true;
 				}
 			} else if (ta !== tb) {
 				differs = true;
-				console.log(unifiedDiff(ta, tb, `installed/${installed}/${rel}`, `store/${sname}/${rel}`));
+				log(unifiedDiff(ta, tb, `installed/${installed}/${rel}`, `store/${sname}/${rel}`));
 			}
 		}
 	}
 	if (installed !== sname) {
-		console.log(`note: ${installed} renamed to ${sname} in store`);
+		log(`note: ${installed} renamed to ${sname} in store`);
 		differs = true;
 	}
 	return differs;
@@ -471,7 +592,9 @@ function cmdList(f: Flags): void {
 	console.log('store:');
 	for (const name of Object.keys(store).sort()) {
 		const ent = store[name]!;
-		const flag = [...inst.values()].includes(name) ? ' [installed]' : '';
+		const flag =
+			(globalSkills.has(name) ? ' [global]' : '') +
+			([...inst.values()].includes(name) ? ' [installed]' : '');
 		const prev = ent.previousNames.length ? ` (previously: ${ent.previousNames.join(', ')})` : '';
 		console.log(`  ${name}${flag}${prev}`);
 	}
@@ -487,6 +610,8 @@ function cmdList(f: Flags): void {
 
 // ---------- main ----------
 
+const COMMANDS = ['install', 'i', 'remove', 'rm', 'update', 'u', 'up', 'diff', 'list', 'ls'];
+
 if (import.meta.main) {
 	const cli = meow(
 		`
@@ -496,13 +621,17 @@ if (import.meta.main) {
   Commands
     install|i <name...>   copy skills from the store
     remove|rm <name...>   delete installed skills (and .claude mirror)
-    update|u [name]       re-copy installed skills from the store (keeps DMI)
+    update|u|up [name...] re-copy installed skills from the store (all if none named)
     diff [name]           diff installed vs store (exit 1 if different)
     list|ls               show store inventory and installed skills
 
   Options
     -o, --output <dir>  target skills dir (copy only, no .claude mirror)
-    --dmi               set disable-model-invocation on the copy (install)
+    -i, --interactive   pick skills in a multiselect (install, update; needs a TTY;
+                        no names, --force or --missing)
+    --dmi               set disable-model-invocation on every skill touched
+    --no-dmi            install: leave DMI off; update: clear DMI on skills touched
+                        (update with neither flag preserves each skill's DMI)
     --force             overwrite existing (install)
     --missing           skip skills already installed, incl. previous names (install)
 
@@ -516,21 +645,26 @@ if (import.meta.main) {
 			flags: {
 				...helpFlag,
 				output: { type: 'string', shortFlag: 'o' },
-				dmi: { type: 'boolean', default: false },
+				dmi: { type: 'boolean' },
+				interactive: { type: 'boolean', shortFlag: 'i', default: false },
 				force: { type: 'boolean', default: false },
 				missing: { type: 'boolean', default: false }
 			}
 		}
 	);
-	const [cmd, ...rest] = cli.input;
+	const [cmd = '', ...rest] = cli.input;
 	if (cli.flags.help || !cmd) {
 		cli.showHelp(cmd ? 0 : 1);
 	}
-	const f: Flags = cli.flags;
+	const f: Flags = { ...cli.flags, dmi: parseDmiMode(process.argv.slice(2)) };
+	if (!COMMANDS.includes(cmd)) exit(`agent-skills: unknown command '${cmd}'`);
+	if (['install', 'i', 'update', 'u', 'up'].includes(cmd))
+		checkInteractive(rest, f, !!process.stdin.isTTY && !!process.stderr.isTTY);
+	else if (f.interactive) exit(`agent-skills: --interactive only applies to install and update`);
 	switch (cmd) {
 		case 'install':
 		case 'i':
-			cmdInstall(rest, f);
+			await cmdInstall(rest, f);
 			break;
 		case 'remove':
 		case 'rm':
@@ -538,7 +672,8 @@ if (import.meta.main) {
 			break;
 		case 'update':
 		case 'u':
-			cmdUpdate(rest[0], f);
+		case 'up':
+			await cmdUpdate(rest, f);
 			break;
 		case 'diff':
 			cmdDiff(rest[0], f);
