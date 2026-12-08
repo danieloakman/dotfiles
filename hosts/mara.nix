@@ -27,6 +27,7 @@ in
   my = {
     profiles.dev-workstation.enable = true;
     programs = {
+      home-printing.enable = true;
       opencode = {
         enable = true;
         # web.enable = true;
