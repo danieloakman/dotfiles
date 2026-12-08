@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 DMI_KEY = "disable-model-invocation"
-FM_RE = re.compile(r"\A---\n(.*?\n)---\n", re.S)
+FM_RE = re.compile(r"\A---\n(.*?\n)?---[ \t]*(?:\n|\Z)", re.S)
 
 
 def die(msg):
@@ -29,7 +29,7 @@ def die(msg):
 
 def frontmatter_lines(text):
     m = FM_RE.match(text)
-    return m.group(1).splitlines() if m else []
+    return (m.group(1) or "").splitlines() if m else []
 
 
 def parse_previous_names(text):
@@ -144,8 +144,8 @@ def strip_dmi(text):
     m = FM_RE.match(text)
     if not m:
         return text
-    kept = [ln for ln in m.group(1).splitlines() if not re.match(rf"{DMI_KEY}:", ln)]
-    return "---\n" + "\n".join(kept) + "\n---\n" + text[m.end() :]
+    kept = [ln for ln in (m.group(1) or "").splitlines() if not re.match(rf"{DMI_KEY}:", ln)]
+    return "---\n" + "".join(ln + "\n" for ln in kept) + "---\n" + text[m.end() :]
 
 
 def set_dmi(skill_md):
@@ -154,7 +154,7 @@ def set_dmi(skill_md):
         die(f"{skill_md}: no YAML frontmatter, cannot set {DMI_KEY}")
     text = strip_dmi(text)
     m = FM_RE.match(text)
-    skill_md.write_text("---\n" + m.group(1) + f"{DMI_KEY}: true\n---\n" + text[m.end() :])
+    skill_md.write_text("---\n" + (m.group(1) or "") + f"{DMI_KEY}: true\n---\n" + text[m.end() :])
 
 
 # ---------- target ----------
@@ -199,29 +199,86 @@ def resolve_target(output, required=True):
     return None
 
 
-def link_mirror(target, name, force):
+def mirror_want(name):
+    # Relative to .claude/skills: `..` is .claude, `../..` is the repo root.
+    return os.path.join("..", "..", ".agents", "skills", name)
+
+
+def check_mirror(target, name, force):
+    link = target.mirror(name)
+    if link is None or not (link.is_symlink() or link.exists()):
+        return
+    if link.is_symlink() and os.readlink(link) == mirror_want(name):
+        return
+    if not force:
+        die(f"{link} exists; use --force")
+
+
+def link_mirror(target, name):
+    """(Re)create the mirror symlink atomically; caller ran check_mirror."""
     link = target.mirror(name)
     if link is None:
         return
-    # Relative to .claude/skills: `..` is .claude, `../..` is the repo root.
-    want = os.path.join("..", "..", ".agents", "skills", name)
-    if link.is_symlink() or link.exists():
-        if link.is_symlink() and os.readlink(link) == want:
-            return
-        if not force:
-            die(f"{link} exists; use --force")
-        remove_path(link)
     link.parent.mkdir(parents=True, exist_ok=True)
-    os.symlink(want, link)
+    if link.exists() and not link.is_symlink():
+        remove_path(link)
+    tmp = link.parent / f".{name}.tmp-{os.getpid()}"
+    remove_path(tmp)
+    os.symlink(mirror_want(name), tmp)
+    os.replace(tmp, link)
 
 
 # ---------- commands ----------
 
 
-def do_copy(store, sname, dest, dmi):
-    copy_tree(store[sname]["path"], dest)
-    if dmi:
-        set_dmi(dest / "SKILL.md")
+def publish(store, target, sname, dmi, force, replaces=()):
+    """Stage a copy, then swap it in with the mirror; roll back on any failure.
+
+    `replaces` are other installed dir names (renames) removed on success.
+    """
+    check_mirror(target, sname, force)
+    target.dir.mkdir(parents=True, exist_ok=True)
+    pid = os.getpid()
+    stage = target.dir / f".{sname}.stage-{pid}"
+    remove_path(stage)
+    backups = {}
+    old_links = {}
+    try:
+        copy_tree(store[sname]["path"], stage)
+        if dmi:
+            set_dmi(stage / "SKILL.md")
+        for n in dict.fromkeys([sname, *replaces]):
+            d = target.dir / n
+            if d.exists() or d.is_symlink():
+                bak = target.dir / f".{n}.bak-{pid}"
+                remove_path(bak)
+                os.rename(d, bak)
+                backups[n] = bak
+        os.rename(stage, target.dir / sname)
+        for n in replaces:
+            if n != sname:
+                ol = target.mirror(n)
+                if ol is not None and ol.is_symlink():
+                    old_links[n] = os.readlink(ol)
+                    ol.unlink()
+        link_mirror(target, sname)
+    except BaseException:
+        remove_path(stage)
+        remove_path(target.dir / sname)
+        for n, bak in backups.items():
+            os.rename(bak, target.dir / n)
+        for n, dest in old_links.items():
+            ol = target.mirror(n)
+            if not ol.is_symlink():
+                os.symlink(dest, ol)
+        raise
+    for bak in backups.values():
+        remove_path(bak)
+
+
+def is_installed(store, target, sname):
+    names = {sname, *store[sname]["previous-names"]}
+    return any((target.dir / n).exists() for n in names)
 
 
 def cmd_install(args):
@@ -229,21 +286,20 @@ def cmd_install(args):
     target = resolve_target(args.output)
     for name in args.names:
         sname = lookup_request(store, name)
+        if args.missing and is_installed(store, target, sname):
+            print(f"skip {sname} (already installed)")
+            continue
         dest = target.dir / sname
-        if dest.exists() or dest.is_symlink():
-            if not args.force:
-                die(f"{dest} exists; use --force")
-            remove_path(dest)
-        target.dir.mkdir(parents=True, exist_ok=True)
-        do_copy(store, sname, dest, args.dmi)
-        link_mirror(target, sname, args.force)
+        if (dest.exists() or dest.is_symlink()) and not args.force:
+            die(f"{dest} exists; use --force")
+        publish(store, target, sname, args.dmi, args.force)
         print(f"installed {sname} -> {dest}")
 
 
 def installed_names(target):
     if not target.dir.is_dir():
         return []
-    return sorted(p.name for p in target.dir.iterdir() if p.is_dir() and (p / "SKILL.md").exists())
+    return sorted(p.name for p in target.dir.iterdir() if p.is_dir() and not p.name.startswith(".") and (p / "SKILL.md").exists())
 
 
 def cmd_update(args):
@@ -265,16 +321,9 @@ def cmd_update(args):
         print("nothing to update")
         return
     for old, sname in pairs:
-        old_dir = target.dir / old
-        dmi = read_dmi(old_dir / "SKILL.md")
-        remove_path(old_dir)
-        if old != sname:
-            old_link = target.mirror(old)
-            if old_link is not None and old_link.is_symlink():
-                old_link.unlink()
-        do_copy(store, sname, target.dir / sname, dmi)
-        if target.mirror_root and (old != sname or target.mirror(sname).is_symlink()):
-            link_mirror(target, sname, True)
+        dmi = read_dmi(target.dir / old / "SKILL.md")
+        replaces = [old] if old != sname else []
+        publish(store, target, sname, dmi, True, replaces)
         suffix = f" (was {old})" if old != sname else ""
         print(f"updated {sname}{suffix}")
 
@@ -325,6 +374,7 @@ def diff_one(store, installed_name, sname, target):
                 )
     if installed_name != sname:
         print(f"note: {installed_name} renamed to {sname} in store")
+        differs = True
     return differs
 
 
@@ -401,6 +451,7 @@ def main():
     sp.add_argument("names", nargs="+")
     sp.add_argument("--force", action="store_true", help="overwrite existing")
     sp.add_argument("--dmi", action="store_true", help="set disable-model-invocation on the copy")
+    sp.add_argument("--missing", action="store_true", help="skip skills already installed (incl. under a previous name)")
 
     sp = add(["remove", "rm"], cmd_remove, "delete installed skills")
     sp.add_argument("names", nargs="+")

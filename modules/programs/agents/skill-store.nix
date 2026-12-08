@@ -85,6 +85,11 @@ let
       --prefix PATH : ${lib.makeBinPath [ pkgs.git ]}
   '';
 
+  sourceNames = lib.concatMap lib.attrNames [ dirEntries fileEntries defEntries storeEntries ];
+  allPrevious = lib.concatMap lib.unique (lib.attrValues previousNames);
+  dupsOf = xs: lib.unique (lib.filter (x: lib.count (y: y == x) xs > 1) xs);
+  hasDups = xs: dupsOf xs != [ ];
+
   botInstalls = lib.filterAttrs (_: l: l != [ ])
     (lib.mapAttrs (_: lib.filter (n: registry ? ${n})) cfg.bot-skills);
 in
@@ -206,6 +211,22 @@ in
         message = "my.programs.agents.skill-defs: disable-model-invocation is install-time only (agent-skills install --dmi).";
       }
       {
+        assertion = !(hasDups sourceNames);
+        message = "my.programs.agents: skill names declared in more than one of skill-dirs / skills / skill-defs / store: ${lib.concatStringsSep ", " (dupsOf sourceNames)}";
+      }
+      {
+        assertion = lib.all (n: registry ? ${n}) (lib.attrNames cfg.skill-previous-names);
+        message = "my.programs.agents.skill-previous-names: keys not in the skill store: ${lib.concatStringsSep ", " (lib.filter (n: !(registry ? ${n})) (lib.attrNames cfg.skill-previous-names))}";
+      }
+      {
+        assertion = !(hasDups allPrevious);
+        message = "my.programs.agents: previous-names must be unique across skills; duplicated: ${lib.concatStringsSep ", " (dupsOf allPrevious)}";
+      }
+      {
+        assertion = lib.all (n: registry ? ${n}) (lib.concatLists (lib.attrValues cfg.bot-skills));
+        message = "my.programs.agents.bot-skills: skills not in the skill store.";
+      }
+      {
         assertion = lib.all (old: !(registry ? ${old})) (lib.concatLists (lib.attrValues previousNames));
         message = "my.programs.agents: a previous-name collides with a current store skill name.";
       }
@@ -219,10 +240,7 @@ in
         ${lib.concatStrings (lib.mapAttrsToList (bot: names: ''
             if [ -d "$bots/${bot}" ]; then
               for n in ${lib.escapeShellArgs names}; do
-                if [ ! -e "$bots/${bot}/skills/$n" ]; then
-                  $DRY_RUN_CMD ${agentSkills}/bin/agent-skills install "$n" -o "$bots/${bot}/skills" \
-                    || echo "agent-skills: bot ${bot}: install $n failed"
-                fi
+                $DRY_RUN_CMD ${agentSkills}/bin/agent-skills install --missing "$n" -o "$bots/${bot}/skills"
               done
             fi
           '') botInstalls)}
