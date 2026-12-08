@@ -9,7 +9,11 @@ in
 
   config = lib.mkIf cfg.enable {
     services = {
-      printing.enable = true;
+      printing = {
+        enable = true;
+        # Default-on; its implicitclass queues fail ("No suitable destination host").
+        browsed.enable = false;
+      };
       avahi = {
         enable = true;
         nssmdns4 = true;
