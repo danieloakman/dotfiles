@@ -38,7 +38,7 @@ unavailable and stop — do not invent an install path.
 ```bash
 agent-skills install|i <name...>   # copy from store
 agent-skills remove|rm <name...>   # delete install (+ .claude mirror)
-agent-skills update|u [name]       # re-copy installed from store (keeps DMI)
+agent-skills update|u [name...]    # re-copy installed from store (all if none named)
 agent-skills diff [name]           # installed vs store; exit 1 if different
 agent-skills list|ls               # store inventory + installed at target
 ```
@@ -46,7 +46,12 @@ agent-skills list|ls               # store inventory + installed at target
 Flags:
 
 - `-o` / `--output <dir>`: target skills dir (copy only; no `.claude` mirror)
-- `--dmi` (install only): set `disable-model-invocation` on the install copy
+- `-i` / `--interactive` (install, update): multiselect picker (needs a TTY; default none selected; cancel or Enter with none selected is a no-op). Not with names, `--force` or `--missing`.
+  - install: lists store skills not yet installed (previous names count as installed)
+  - update: lists installed skills that differ from the store or were renamed; rows show `changed` / `renamed was <old>` and a trailing `dmi` if the installed copy has DMI
+- `--dmi`: set `disable-model-invocation` on every skill touched (install or update)
+- `--no-dmi`: install leaves DMI off; update clears DMI on every skill touched
+- update with neither `--dmi` nor `--no-dmi` preserves each skill's existing DMI; install defaults to no DMI. `--dmi` with `--no-dmi` is an error
 - `--force` (install only): overwrite an existing install
 - `--missing` (install only): skip skills already installed (including previous names)
 
