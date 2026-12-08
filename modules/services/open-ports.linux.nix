@@ -84,8 +84,8 @@ in
     trustedSubnets = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       # Repo/host configs do not document the home LAN; common residential default.
-      default = [ "192.168.1.0/24" ];
-      example = [ "192.168.68.0/22" ];
+      default = [ "192.168.68.0/22" ];
+      example = [ "192.168.1.0/24" ];
       description = ''
         IPv4 CIDR sources allowed to reach the dev ports on non-Tailscale
         interfaces. Matched by packet source address (nftables `extraInputRules`

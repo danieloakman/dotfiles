@@ -5,7 +5,7 @@ let
   subnets = config.my.services.open-ports.trustedSubnets;
 in
 {
-  options.my.programs.home-printing.enable = lib.mkEnableOption "Discover and print to LAN IPP printers (no fixed IP; survives DHCP changes)";
+  options.my.programs.home-printing.enable = lib.mkOption { type = lib.types.bool; default = true; description = "Discover and print to LAN IPP printers (no fixed IP; survives DHCP changes) (on by default for all Linux hosts)"; };
 
   config = lib.mkIf cfg.enable {
     services = {
