@@ -25,9 +25,9 @@ let
         asFilePath =
           (builtins.isPath v || lib.isStorePath v)
           || (builtins.isString v
-            && lib.hasPrefix builtins.storeDir v
-            && builtins.pathExists v
-            && !builtins.pathExists "${v}/.");
+          && lib.hasPrefix builtins.storeDir v
+          && builtins.pathExists v
+          && !builtins.pathExists "${v}/.");
       in
       if asFilePath then
         pkgs.runCommand "skill-${name}" { } ''
