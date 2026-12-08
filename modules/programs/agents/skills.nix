@@ -34,6 +34,7 @@ in
         python = ''
           ## Python
           - Adhoc scripts that stay in the standard library: run them with `python3`.
+          - Small reusable CLIs belong in the dotfiles bun-scripts (TypeScript), not Python. Use Python only for adhoc scripts or when a Python package forces it.
           - Anything that imports a third-party package: `uv run --with <package> script.py` (repeat `--with` for each package). `pip` and `python -m venv` are not available; this Python is externally managed.
         '';
         git = ''

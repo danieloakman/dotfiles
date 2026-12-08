@@ -1,5 +1,12 @@
 # Agent notes
 
+## Language policy for CLIs
+
+- Small, focused CLIs: **Bun/TypeScript** in `modules/programs/bun-scripts.linux` (`src/<name>.ts`, `#! bun`, `meow`, register in `package.json` `bin`).
+- Larger tools: their own GitHub repo, consumed as a flake input/package.
+- Python only when a Python-ecosystem package forces it (build helpers like `set-skill-frontmatter.py` are the exception, not a pattern). Do not add new Python CLIs.
+- `agent-skills` (skill store installer) is a bun-scripts CLI: `modules/programs/bun-scripts.linux/src/agent-skills.ts`, wrapped with the manifest in `modules/programs/agents/skill-store.nix`.
+
 ## Checks
 
 - Host-only / current-machine changes: `just check-host`

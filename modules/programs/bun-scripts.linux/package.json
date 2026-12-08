@@ -49,6 +49,7 @@
     "zod": "^4.3.6"
   },
   "bin": {
+    "agent-skills": "dist/agent-skills.js",
     "3ds-backup": "dist/3ds-backup.js",
     "agent-usage": "dist/agent-usage.js",
     "expenses-spreadsheet": "dist/expenses-spreadsheet.js",

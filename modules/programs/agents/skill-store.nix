@@ -1,7 +1,7 @@
 # Skill store: every declared skill (skill-dirs / skills / store / skill-defs) is
 # resolvable by name through the `agent-skills` CLI, but only `global-skills`
 # are linked into ~/.claude/skills (see default.nix).
-{ pkgs, lib, config, env, ... }:
+{ pkgs, lib, config, env, bun2nix ? null, ... }:
 let
   cfg = config.my.programs.agents;
 
@@ -77,13 +77,22 @@ let
       registry;
   });
 
-  agentSkills = pkgs.runCommand "agent-skills" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
-    install -Dm755 ${./agent-skills.py} $out/libexec/agent-skills.py
-    makeWrapper ${pkgs.python3}/bin/python3 $out/bin/agent-skills \
-      --add-flags $out/libexec/agent-skills.py \
-      --set-default AGENT_SKILLS_MANIFEST ${manifest} \
-      --prefix PATH : ${lib.makeBinPath [ pkgs.git ]}
-  '';
+  # CLI lives in bun-scripts (linux-only); other platforms get no CLI.
+  bunScripts =
+    if env.platform == "linux" && bun2nix != null then
+      pkgs.callPackage ../bun-scripts.linux/_package.nix { inherit bun2nix; }
+    else
+      null;
+
+  agentSkills =
+    if bunScripts == null then
+      null
+    else
+      pkgs.runCommand "agent-skills" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+        makeWrapper ${bunScripts}/bin/agent-skills $out/bin/agent-skills \
+          --set-default AGENT_SKILLS_MANIFEST ${manifest} \
+          --prefix PATH : ${lib.makeBinPath [ pkgs.git ]}
+      '';
 
   sourceNames = lib.concatMap lib.attrNames [ dirEntries fileEntries defEntries storeEntries ];
   allPrevious = lib.concatMap lib.unique (lib.attrValues previousNames);
@@ -193,10 +202,10 @@ in
     };
 
     agent-skills-package = lib.mkOption {
-      type = lib.types.package;
+      type = lib.types.nullOr lib.types.package;
       readOnly = true;
       default = agentSkills;
-      description = "The `agent-skills` CLI wrapped with the store manifest.";
+      description = "The `agent-skills` CLI (bun-scripts) wrapped with the store manifest; null off linux.";
     };
   };
 
@@ -233,9 +242,9 @@ in
     ];
 
     home-manager.users.${env.user} = { lib, ... }: {
-      home.packages = [ agentSkills ];
+      home.packages = lib.optional (agentSkills != null) agentSkills;
 
-      home.activation.agentSkillsBots = lib.mkIf (botInstalls != { }) (lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      home.activation.agentSkillsBots = lib.mkIf (agentSkills != null && botInstalls != { }) (lib.hm.dag.entryAfter [ "writeBoundary" ] ''
         bots="$HOME/.orca/bots"
         ${lib.concatStrings (lib.mapAttrsToList (bot: names: ''
             if [ -d "$bots/${bot}" ]; then
