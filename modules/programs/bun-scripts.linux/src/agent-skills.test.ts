@@ -8,6 +8,7 @@ import {
 	checkInteractive,
 	installCandidates,
 	parseDmiMode,
+	setGlobalSkills,
 	updateLabel
 } from './agent-skills';
 
@@ -191,5 +192,41 @@ describe('previous names', () => {
 		expect(changedPairs(st, t).map((p) => p.sname)).toEqual(['a']);
 		write('b', 'v2');
 		expect(updateLabel(changedPairs(st, t)[1]!, t)).toBe('b [changed]');
+	});
+});
+
+describe('global skills', () => {
+	test('ls marks globals; install -i candidates exclude them', () => {
+		const { run, out, store, manifest } = setup();
+		const m = JSON.parse(readFileSync(manifest, 'utf8'));
+		writeFileSync(manifest, JSON.stringify({ ...m, globalSkills: ['a'] }));
+		const ls = Bun.spawnSync(['bun', SCRIPT, 'ls', '-o', out], {
+			env: { ...process.env, AGENT_SKILLS_MANIFEST: manifest }
+		});
+		expect(ls.stdout.toString()).toContain('a [global]');
+		expect(ls.stdout.toString()).not.toContain('b [global]');
+		const st = {
+			a: { path: join(store, 'a'), previousNames: [] },
+			b: { path: join(store, 'b'), previousNames: [] }
+		};
+		setGlobalSkills(['a']);
+		expect(installCandidates(st, { dir: out })).toEqual(['b']);
+		setGlobalSkills([]);
+		expect(installCandidates(st, { dir: out })).toEqual(['a', 'b']);
+		// plain install of a global still works
+		expect(run('install', 'a').exitCode).toBe(0);
+	});
+});
+
+describe('command aliases', () => {
+	test('up is update; unknown command beats the -i check', () => {
+		const { run } = setup();
+		expect(run('up').exitCode).toBe(0);
+		const r = run('upp', '-i');
+		expect(r.stderr.toString()).toContain("unknown command 'upp'");
+	});
+	test('up -i reaches the TTY gate', () => {
+		const r = setup().run('up', '-i');
+		expect(r.stderr.toString()).toContain('TTY');
 	});
 });

@@ -33,6 +33,10 @@ interface StoreSkill {
 }
 type Store = Record<string, StoreSkill>;
 
+/** Skill names HM links globally (from the manifest `globalSkills`). */
+let globalSkills = new Set<string>();
+export const setGlobalSkills = (names: string[]) => (globalSkills = new Set(names));
+
 interface Target {
 	dir: string;
 	/** Repo root when using the default project layout (enables .claude mirror). */
@@ -179,8 +183,10 @@ function loadStore(): Store {
 	const manifest = process.env.AGENT_SKILLS_MANIFEST;
 	if (!manifest) exit('agent-skills: AGENT_SKILLS_MANIFEST is not set');
 	const data = JSON.parse(readFileSync(manifest, 'utf8')) as {
+		globalSkills?: string[];
 		skills: Record<string, { path: string; 'previous-names'?: string[] }>;
 	};
+	setGlobalSkills(data.globalSkills ?? []);
 	const store: Store = {};
 	for (const [name, ent] of Object.entries(data.skills)) {
 		const md = join(ent.path, 'SKILL.md');
@@ -372,10 +378,11 @@ async function pick(message: string, choices: Choice[]): Promise<string[] | null
 	return result;
 }
 
-/** Store skills not installed at the target (previous names count as installed). */
+/** Non-global store skills not installed at the target (previous names count as installed). */
 export function installCandidates(store: Store, t: Target): string[] {
 	return Object.keys(store)
 		.sort()
+		.filter((n) => !globalSkills.has(n))
 		.filter((n) => ![n, ...store[n]!.previousNames].some((o) => present(join(t.dir, o))));
 }
 
@@ -585,7 +592,9 @@ function cmdList(f: Flags): void {
 	console.log('store:');
 	for (const name of Object.keys(store).sort()) {
 		const ent = store[name]!;
-		const flag = [...inst.values()].includes(name) ? ' [installed]' : '';
+		const flag =
+			(globalSkills.has(name) ? ' [global]' : '') +
+			([...inst.values()].includes(name) ? ' [installed]' : '');
 		const prev = ent.previousNames.length ? ` (previously: ${ent.previousNames.join(', ')})` : '';
 		console.log(`  ${name}${flag}${prev}`);
 	}
@@ -601,6 +610,8 @@ function cmdList(f: Flags): void {
 
 // ---------- main ----------
 
+const COMMANDS = ['install', 'i', 'remove', 'rm', 'update', 'u', 'up', 'diff', 'list', 'ls'];
+
 if (import.meta.main) {
 	const cli = meow(
 		`
@@ -610,7 +621,7 @@ if (import.meta.main) {
   Commands
     install|i <name...>   copy skills from the store
     remove|rm <name...>   delete installed skills (and .claude mirror)
-    update|u [name...]    re-copy installed skills from the store (all if none named)
+    update|u|up [name...] re-copy installed skills from the store (all if none named)
     diff [name]           diff installed vs store (exit 1 if different)
     list|ls               show store inventory and installed skills
 
@@ -641,12 +652,13 @@ if (import.meta.main) {
 			}
 		}
 	);
-	const [cmd, ...rest] = cli.input;
+	const [cmd = '', ...rest] = cli.input;
 	if (cli.flags.help || !cmd) {
 		cli.showHelp(cmd ? 0 : 1);
 	}
 	const f: Flags = { ...cli.flags, dmi: parseDmiMode(process.argv.slice(2)) };
-	if (cmd === 'install' || cmd === 'i' || cmd === 'update' || cmd === 'u')
+	if (!COMMANDS.includes(cmd)) exit(`agent-skills: unknown command '${cmd}'`);
+	if (['install', 'i', 'update', 'u', 'up'].includes(cmd))
 		checkInteractive(rest, f, !!process.stdin.isTTY && !!process.stderr.isTTY);
 	else if (f.interactive) exit(`agent-skills: --interactive only applies to install and update`);
 	switch (cmd) {
@@ -660,6 +672,7 @@ if (import.meta.main) {
 			break;
 		case 'update':
 		case 'u':
+		case 'up':
 			await cmdUpdate(rest, f);
 			break;
 		case 'diff':
