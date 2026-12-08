@@ -1,4 +1,4 @@
-# Driverless network printing: Avahi mDNS discovery + cups-browsed auto-adds IPP Everywhere printers.
+# Driverless network printing: Avahi mDNS + a dnssd:// queue for the home Canon (IPP Everywhere, IP-independent).
 { lib, config, ... }:
 let
   cfg = config.my.programs.home-printing;
@@ -9,10 +9,7 @@ in
 
   config = lib.mkIf cfg.enable {
     services = {
-      printing = {
-        enable = true;
-        browsed.enable = true;
-      };
+      printing.enable = true;
       avahi = {
         enable = true;
         nssmdns4 = true;
@@ -20,6 +17,17 @@ in
         openFirewall = false;
         ipv6 = false;
       };
+    };
+
+    # cups-browsed's implicitclass queues failed ("No suitable destination host"), so use a
+    # dnssd:// URI: cups resolves the mDNS name per job, so DHCP IP changes don't matter.
+    hardware.printers = {
+      ensurePrinters = [{
+        name = "Canon_TS3400";
+        deviceUri = "dnssd://Canon%20TS3400%20series._ipp._tcp.local/?uuid=00000000-0000-1000-8000-0018b763df93";
+        model = "everywhere";
+      }];
+      ensureDefaultPrinter = "Canon_TS3400";
     };
 
     # Replies to mDNS queries arrive on UDP 5353 (and printers advertise to it).
