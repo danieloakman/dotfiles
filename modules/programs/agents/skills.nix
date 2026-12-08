@@ -73,6 +73,7 @@ in
         agent-skills = ./agent-skills;
         ask-via-telegram = ./ask-via-telegram;
         grilling = mattpocockSkills + "/productivity/grilling";
+        printing = ./printing;
         handoff = mattpocockSkills + "/productivity/handoff";
         retro = mattpocockSkills + "/engineering/retro";
         writing-for-agents = mattpocockSkills + "/productivity/writing-for-agents";
