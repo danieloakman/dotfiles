@@ -2,8 +2,8 @@
 name: agent-skills
 description: >-
   Install, list, or update project/bot skills with the agent-skills CLI (store
-  vs global). Triggers: agent-skills install/ls/update, store skills,
-  .agents/skills. Only install when Daniel has given permission.
+  vs global). agent-skills install/ls/update, store skills, .agents/skills.
+  Only install/update/remove when Daniel has given permission.
 ---
 
 # agent-skills CLI
@@ -46,9 +46,9 @@ agent-skills list|ls               # store inventory + installed at target
 Flags:
 
 - `-o` / `--output <dir>`: target skills dir (copy only; no `.claude` mirror)
-- `--dmi`: set `disable-model-invocation` on the install copy
-- `--force`: overwrite an existing install
-- `--missing`: skip skills already installed (including previous names)
+- `--dmi` (install only): set `disable-model-invocation` on the install copy
+- `--force` (install only): overwrite an existing install
+- `--missing` (install only): skip skills already installed (including previous names)
 
 ## Target auto-detect
 
