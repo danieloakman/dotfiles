@@ -71,7 +71,14 @@ stdenv.mkDerivation {
     fi
     for f in "''${js_files[@]}"; do
       name=$(basename "$f" .js)
-      makeWrapper ${lib.getExe bun} $out/bin/$name \
+      # agent-skills needs the nix store manifest: only the wrapper built in
+      # modules/programs/agents/skill-store.nix goes on PATH.
+      dest=$out/bin/$name
+      if [ "$name" = agent-skills ]; then
+        mkdir -p $out/libexec
+        dest=$out/libexec/$name
+      fi
+      makeWrapper ${lib.getExe bun} "$dest" \
         --add-flags "run" --add-flags "$f" \
         --prefix PATH : ${lib.makeBinPath otherPackages} \
         --set NODE_PATH "$out" \

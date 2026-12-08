@@ -77,7 +77,9 @@ let
       registry;
   });
 
-  # CLI lives in bun-scripts (linux-only); other platforms get no CLI.
+  # CLI source lives in bun-scripts, which is linux-only: Darwin gets no
+  # `agent-skills` CLI (store + global links still work). The raw binary is
+  # kept off PATH (libexec); only this manifest-wrapped one is exposed.
   bunScripts =
     if env.platform == "linux" && bun2nix != null then
       pkgs.callPackage ../bun-scripts.linux/_package.nix { inherit bun2nix; }
@@ -89,7 +91,7 @@ let
       null
     else
       pkgs.runCommand "agent-skills" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
-        makeWrapper ${bunScripts}/bin/agent-skills $out/bin/agent-skills \
+        makeWrapper ${bunScripts}/libexec/agent-skills $out/bin/agent-skills \
           --set-default AGENT_SKILLS_MANIFEST ${manifest} \
           --prefix PATH : ${lib.makeBinPath [ pkgs.git ]}
       '';
@@ -205,7 +207,7 @@ in
       type = lib.types.nullOr lib.types.package;
       readOnly = true;
       default = agentSkills;
-      description = "The `agent-skills` CLI (bun-scripts) wrapped with the store manifest; null off linux.";
+      description = "The `agent-skills` CLI (bun-scripts) wrapped with the store manifest; null on Darwin (bun-scripts is linux-only, so no CLI there).";
     };
   };
 

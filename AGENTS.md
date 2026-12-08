@@ -5,7 +5,7 @@
 - Small, focused CLIs: **Bun/TypeScript** in `modules/programs/bun-scripts.linux` (`src/<name>.ts`, `#! bun`, `meow`, register in `package.json` `bin`).
 - Larger tools: their own GitHub repo, consumed as a flake input/package.
 - Python only when a Python-ecosystem package forces it (build helpers like `set-skill-frontmatter.py` are the exception, not a pattern). Do not add new Python CLIs.
-- `agent-skills` (skill store installer) is a bun-scripts CLI: `modules/programs/bun-scripts.linux/src/agent-skills.ts`, wrapped with the manifest in `modules/programs/agents/skill-store.nix`.
+- `agent-skills` (skill store installer) is a bun-scripts CLI: `modules/programs/bun-scripts.linux/src/agent-skills.ts`, wrapped with the manifest in `modules/programs/agents/skill-store.nix`. Only that wrapper is on PATH (the raw bin is in bun-scripts `libexec`). bun-scripts is linux-only, so Darwin hosts have no `agent-skills` CLI.
 
 ## Checks
 
@@ -31,7 +31,7 @@ Port/endpoint collisions and silent unit failures only show up this way; eval al
 
 ### Home Manager skill links
 
-Interactive agent skills go through `my.programs.agents.skill-dirs` (per-file symlinks under `~/.claude/skills`). Do not hand-roll `home.file.".claude/skills/…"`.
+Declare skills via `my.programs.agents.skill-dirs` / `skills` / `store` / `skill-defs` (all land in the agent-skills store). Only `my.programs.agents.global-skills` (retro, grilling, writing-for-agents, handoff) are linked into `~/.claude/skills` (per-file symlinks); every other skill is installed per project or bot with `agent-skills install`. Do not hand-roll `home.file.".claude/skills/…"`.
 
 If activation fails with `Read-only file system` while moving/linking under `~/.claude/skills/<name>`, that path is almost certainly a **whole-dir** store symlink left from an older install. Remove it (`rm` the directory symlink — not files inside the store), then re-switch.
 

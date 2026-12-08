@@ -387,9 +387,12 @@ export function unifiedDiff(a: string, b: string, labelA: string, labelB: string
 }
 
 function readText(p: string, isMd: boolean): string | null {
-	const buf = readFileSync(p);
-	if (buf.includes(0)) return null;
-	const text = buf.toString('utf8');
+	let text: string;
+	try {
+		text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(p));
+	} catch {
+		return null;
+	}
 	return isMd ? stripDmi(text) : text;
 }
 
