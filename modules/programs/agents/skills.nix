@@ -65,7 +65,6 @@ in
       };
       skills = {
         # caveman = mattpocockSkills + "/productivity/caveman/SKILL.md"; # not really using this atm
-        handoff = mattpocockSkills + "/productivity/handoff/SKILL.md";
       };
       skill-dirs = {
         # Full dirs so sibling refs resolve (e.g. writing-for-agents → SKILL-MECHANICS.md).
@@ -74,6 +73,7 @@ in
         agent-skills = ./agent-skills;
         ask-via-telegram = ./ask-via-telegram;
         grilling = mattpocockSkills + "/productivity/grilling";
+        handoff = mattpocockSkills + "/productivity/handoff";
         retro = mattpocockSkills + "/engineering/retro";
         writing-for-agents = mattpocockSkills + "/productivity/writing-for-agents";
         "ui-design-brain" = pkgs.fetchFromGitHub {
