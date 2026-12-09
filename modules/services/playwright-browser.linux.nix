@@ -13,7 +13,7 @@ let
   profileDir = "${env.home}/.local/state/playwright/${cfg.profile}";
   cdpEndpoint = "http://127.0.0.1:${toString cfg.cdp-port}";
   novncRoot = "${pkgs.novnc}/share/webapps/novnc";
-  browserUrl = "https://${cfg.tailscale-service}.${cfg.tailnet-domain}/vnc.html?autoconnect=true&resize=scale";
+  browserUrl = "https://${cfg.tailscale-service}.${cfg.tailnet-domain}/vnc.html?autoconnect=true&resize=scale&reconnect=true&reconnect_delay=2000&show_dot=true";
   loginScript = pkgs.writeShellApplication {
     name = "playwright-browser-login";
     text = ''
