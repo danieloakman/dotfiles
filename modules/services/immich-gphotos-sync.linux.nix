@@ -6,9 +6,9 @@ let
 
   gphotos-uploader-cli = pkgs.callPackage ./_gphotos-uploader-cli/package.nix { };
 
-  # A path-like account is a file holding the email; anything else is the email itself.
-  accountIsFile = builtins.isPath cfg.account || lib.hasPrefix "/" (toString cfg.account);
-  accountStr = toString cfg.account;
+  # A leading "/" means a runtime file holding the email (e.g. a sops path).
+  # Type is str only: a Nix path literal would be copied into the world-readable store.
+  accountIsFile = lib.hasPrefix "/" cfg.account;
 
   tokenKeyFile = config.sops.secrets.gphotos_cli_tokenstore_key.path;
 
@@ -29,36 +29,61 @@ let
     text = ''
       umask 077
       server=${lib.escapeShellArg "http://127.0.0.1:${toString immichCfg.port}"}
-      api_key=$(tr -d '\r\n' < ${lib.escapeShellArg immichCfg.immich-go.api-key})
       staging=${lib.escapeShellArg cfg.staging-root}
       config_dir=${lib.escapeShellArg cfg.config-dir}
       albums=(${lib.escapeShellArgs cfg.albums})
+      failures=0
 
+      tmp=$(mktemp -d)
+      trap 'rm -rf "$tmp"' EXIT
+
+      # Secrets go to files so they never appear in argv (/proc/<pid>/cmdline).
+      printf 'x-api-key: %s\n' "$(tr -d '\r\n' < ${lib.escapeShellArg immichCfg.immich-go.api-key})" > "$tmp/headers"
       ${if accountIsFile then ''
-        account=$(tr -d '\r\n' < ${lib.escapeShellArg accountStr})
+        tr -d '\r\n' < ${lib.escapeShellArg cfg.account} > "$tmp/account"
       '' else ''
-        account=${lib.escapeShellArg accountStr}
+        printf '%s' ${lib.escapeShellArg cfg.account} > "$tmp/account"
       ''}
 
-      api() { curl -fsS -H "x-api-key: $api_key" "$server$1" "''${@:2}"; }
+      api() {
+        curl -fsS --max-time 60 --retry 3 --retry-all-errors -H @"$tmp/headers" "$server$1" "''${@:2}"
+      }
+      download() {
+        curl -fsS --max-time 3600 --retry 3 --retry-all-errors -H @"$tmp/headers" "$server/api/assets/$1/original" -o "$2"
+      }
 
       mkdir -p "$staging/.state" "$config_dir"
 
-      # Export: download missing originals; prune assets that left the album.
+      # Lists "<assetId>\t<originalFileName>" for one album (cursor-paginated).
+      list_assets() {
+        local id=$1 cursor="" body resp
+        while :; do
+          body=$(jq -n --arg id "$id" --arg c "$cursor" \
+            '{albumIds: [$id], size: 1000} + (if $c == "" then {} else {cursor: $c} end)')
+          resp=$(api /api/search/metadata -X POST -H 'Content-Type: application/json' -d @- <<<"$body") || return 1
+          jq -r '.assets.items[] | [.id, .originalFileName] | @tsv' <<<"$resp"
+          cursor=$(jq -r '.assets.nextCursor // empty' <<<"$resp")
+          [[ -n $cursor ]] || break
+        done
+      }
+
+      # Export: download missing originals, prune assets that left the album.
       # DeleteAfterUpload empties the folder, so exported ids live in .state, not on disk.
+      # File names carry an epoch so a removed-then-re-added asset gets a new path
+      # (the uploader tracker is keyed by path and would otherwise skip it).
       export_album() {
         local album=$1 dir="$staging/$1" state="$staging/.state/$1.ids"
-        local id
-        id=$(api /api/albums | jq -r --arg n "$album" '[.[] | select(.albumName == $n)][0].id // empty')
+        local id assets
+        id=$(api /api/albums | jq -r --arg n "$album" '[.[] | select(.albumName == $n)][0].id // empty') || return 1
         if [[ -z $id ]]; then
           echo "Immich album not found: $album" >&2
           return 1
         fi
+        assets=$(list_assets "$id") || return 1
         mkdir -p "$dir"
         touch "$state"
+        find "$dir" -maxdepth 1 -name '*.part' -delete
 
-        local assets
-        assets=$(api "/api/albums/$id" | jq -r '.assets[] | [.id, .originalFileName] | @tsv')
         local current
         current=$(cut -f1 <<<"$assets")
 
@@ -67,36 +92,55 @@ let
           [[ -n $aid ]] || continue
           grep -qxF "$aid" "$state" && continue
           ext=""
-          [[ $name == *.* ]] && ext=".''${name##*.}"
-          file="$dir/$aid$ext"
-          api "/api/assets/$aid/original" -o "$file.part"
-          mv "$file.part" "$file"
-          echo "$aid" >> "$state"
+          if [[ $name == *.* ]]; then
+            ext=$(tr -cd 'A-Za-z0-9' <<<"''${name##*.}")
+            [[ -z $ext ]] || ext=".$ext"
+          fi
+          file="$dir/''${aid}__$(date +%s)$ext"
+          if download "$aid" "$file.part"; then
+            mv "$file.part" "$file"
+            echo "$aid" >> "$state"
+          else
+            rm -f "$file.part"
+            echo "Download failed: $album/$aid" >&2
+            failures=$((failures + 1))
+          fi
         done <<<"$assets"
 
         # Prune staged files and state entries for assets no longer in the album.
         local f base
         while IFS= read -r -d "" f; do
           base=$(basename "$f")
-          base=''${base%.part}
-          base=''${base%.*}
+          base=''${base%%__*}
           grep -qxF "$base" <<<"$current" || rm -f -- "$f"
         done < <(find "$dir" -maxdepth 1 -type f -print0)
-        grep -xFf <(printf '%s\n' "$current") "$state" > "$state.tmp" || true
+        { grep -xFf <(printf '%s\n' "$current") "$state" || true; } > "$state.tmp"
         mv "$state.tmp" "$state"
       }
 
+      exported=()
       for album in "''${albums[@]}"; do
         if [[ $album == */* ]]; then
           echo "Album name must not contain '/': $album" >&2
-          exit 1
+          failures=$((failures + 1))
+          continue
         fi
-        export_album "$album"
+        if export_album "$album"; then
+          exported+=("$album")
+        else
+          echo "Export failed: $album" >&2
+          failures=$((failures + 1))
+        fi
       done
+
+      if [[ ''${#exported[@]} -eq 0 ]]; then
+        echo "No album exported; skipping push" >&2
+        exit 1
+      fi
 
       # Regenerate config.hjson (JSON is valid hjson) from the OAuth client file.
       jq -n \
-        --arg account "$account" \
+        --rawfile account "$tmp/account" \
         --arg staging "$staging" \
         --rawfile creds ${lib.escapeShellArg cfg.credentials-file} \
         --args '
@@ -109,13 +153,18 @@ let
                 SourceFolder: ($staging + "/" + .),
                 Album: ("name:" + .),
                 DeleteAfterUpload: true,
-                IncludePatterns: [],
+                IncludePatterns: ["_IMAGE_EXTENSIONS_", "_ALL_VIDEO_FILES_"],
                 ExcludePatterns: []
               } ]
-            }' "''${albums[@]}" > "$config_dir/config.hjson.tmp"
+            }' "''${exported[@]}" > "$config_dir/config.hjson.tmp"
       mv "$config_dir/config.hjson.tmp" "$config_dir/config.hjson"
 
-      immich-gphotos-cli push
+      immich-gphotos-cli push || failures=$((failures + 1))
+
+      if [[ $failures -gt 0 ]]; then
+        echo "$failures failure(s)" >&2
+        exit 1
+      fi
     '';
   };
 in
@@ -139,10 +188,11 @@ in
       description = "gphotos-uploader-cli config folder (generated config.hjson and token store).";
     };
     account = lib.mkOption {
-      type = lib.types.either lib.types.str lib.types.path;
+      type = lib.types.str;
       description = ''
-        Google account email. Either the plain email, or an absolute path
-        to a file containing it (e.g. a sops secret path).
+        Google account email, or an absolute runtime path (string, starting
+        with "/") to a file containing it, e.g. a sops secret path.
+        Never use a Nix path literal; it would be copied to the Nix store.
       '';
       example = lib.literalExpression "config.sops.secrets.personal_email.path";
     };
@@ -178,20 +228,36 @@ in
 
     systemd.tmpfiles.rules = [
       "d ${cfg.config-dir} 0700 ${user} ${user} -"
-      "d ${cfg.staging-root} 0750 ${user} ${user} -"
     ];
 
     systemd.services.immich-gphotos-sync = {
       description = "Sync Immich albums to Google Photos";
       after = [ "immich-server.service" "network-online.target" ];
       wants = [ "network-online.target" ];
+      unitConfig.RequiresMountsFor = [ cfg.staging-root cfg.config-dir ];
       serviceConfig = {
         Type = "oneshot";
         User = user;
         Group = user;
         SupplementaryGroups = [ "secrets" "storage" ];
+        # Created at run time (after the mount), not by tmpfiles at boot.
+        ExecStartPre = "+${pkgs.coreutils}/bin/install -d -o ${user} -g ${user} -m 0750 ${lib.escapeShellArg cfg.staging-root}";
         ExecStart = lib.getExe sync;
         TimeoutStartSec = "12h";
+
+        # Not PrivateUsers: it maps the storage gid to nogroup.
+        ProtectSystem = "strict";
+        ReadWritePaths = [ cfg.staging-root cfg.config-dir ];
+        ProtectHome = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        NoNewPrivileges = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectControlGroups = true;
+        RestrictSUIDSGID = true;
+        RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" ];
+        LockPersonality = true;
       };
     };
 

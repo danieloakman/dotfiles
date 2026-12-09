@@ -1,12 +1,12 @@
 { lib, buildGoModule, fetchFromGitHub }:
-buildGoModule rec {
+buildGoModule (finalAttrs: {
   pname = "gphotos-uploader-cli";
   version = "6.0.0";
 
   src = fetchFromGitHub {
     owner = "gphotosuploader";
     repo = "gphotos-uploader-cli";
-    rev = "v${version}";
+    rev = "v${finalAttrs.version}";
     hash = "sha256-7JeJN5Szy7jdEM7I/f78ANrhrgbJXFGuzVRr27TjSW8=";
   };
 
@@ -15,7 +15,7 @@ buildGoModule rec {
   ldflags = [
     "-s"
     "-w"
-    "-X github.com/gphotosuploader/gphotos-uploader-cli/version.versionString=${version}"
+    "-X github.com/gphotosuploader/gphotos-uploader-cli/version.versionString=${finalAttrs.version}"
   ];
 
   # Tests need network / keyrings.
@@ -27,4 +27,4 @@ buildGoModule rec {
     license = lib.licenses.mit;
     mainProgram = "gphotos-uploader-cli";
   };
-}
+})
