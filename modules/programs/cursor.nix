@@ -17,12 +17,9 @@ let
   cursorApiKeyPath =
     if hasCursorApiKeyLinux then config.sops.secrets.cursor_api_key.path else null;
 
-  # Bare CLI for interactive use (Orca / shell). Login auth only — no CURSOR_API_KEY.
-  agentPackage = pkgs.cursor-cli;
-
-  # Key-injecting wrapper for headless modules. Not installed on PATH; consumers
-  # pin lib.getExe config.my.programs.cursor.agent.apiKeyPackage.
-  apiKeyPackage = pkgs.writeShellScriptBin "cursor-agent" (
+  # Key-injecting wrapper (`cursor-agent` + `agent`) used for interactive and
+  # headless use alike.
+  keyWrapper = pkgs.writeShellScriptBin "cursor-agent" (
     env.selectPlatform {
       linux =
         if hasCursorApiKeyLinux then
@@ -42,6 +39,14 @@ let
     }
   );
 
+  apiKeyPackage = pkgs.symlinkJoin {
+    name = "cursor-agent-with-key";
+    paths = [ keyWrapper ];
+    postBuild = "ln -s cursor-agent $out/bin/agent";
+    meta.mainProgram = "cursor-agent";
+  };
+
+  agentPackage = apiKeyPackage;
   agentBin = lib.getExe agentPackage;
 in
 {
@@ -50,9 +55,8 @@ in
 
     agent = {
       enable = lib.mkEnableOption ''
-        Install the Cursor CLI (`cursor-agent` / `agent`) for interactive login
-        auth. Does not inject `CURSOR_API_KEY`. Headless modules that need the
-        key should use `apiKeyPackage` via its store path.
+        Install the Cursor CLI (`cursor-agent` / `agent`) wrapped to inject
+        `CURSOR_API_KEY` (Linux sops / Darwin pass).
       '';
 
       cli-config = {
@@ -82,7 +86,7 @@ in
         type = lib.types.package;
         readOnly = true;
         visible = false;
-        description = "Bare pkgs.cursor-cli (login auth) installed on PATH.";
+        description = "Key-injecting cursor-agent wrapper installed on PATH (same as apiKeyPackage).";
       };
 
       apiKeyPackage = lib.mkOption {
@@ -91,7 +95,7 @@ in
         visible = false;
         description = ''
           cursor-agent wrapper that exports CURSOR_API_KEY (Linux sops /
-          Darwin pass). Not on PATH — pin with lib.getExe for headless use.
+          Darwin pass). On PATH; headless modules pin it with lib.getExe.
         '';
       };
 
@@ -130,8 +134,8 @@ in
           home.packages = [ agentPackage ];
 
           # Cursor's updater drops `agent` / `cursor-agent` into ~/.local/bin
-          # (ahead of nix-profile). Own those names with the bare CLI so login
-          # auth wins, and prepend the store bin if Cursor overwrites symlinks.
+          # (ahead of nix-profile). Own those names with the key-injecting wrapper,
+          # and prepend the store bin if Cursor overwrites symlinks.
           home.sessionPath = lib.mkBefore [ "${agentPackage}/bin" ];
           home.file.".local/bin/cursor-agent" = {
             source = agentBin;
@@ -142,18 +146,17 @@ in
             force = true;
           };
 
-          # Login token lives in ~/.config/cursor/auth.json (plain file, 0600).
-          # Keep the dir present and private so Orca terminals and services read it.
+          # Keep the login-auth dir present and private (fallback if no key).
           home.activation.ensureCursorAuthDir = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
             $DRY_RUN_CMD mkdir -p ${env.home}/.config/cursor
             $DRY_RUN_CMD chmod 700 ${env.home}/.config/cursor
           '';
 
           # The updater rewrites the ~/.local/bin symlinks between switches.
-          # Re-point them at the Nix CLI whenever they change.
+          # Re-point them at the wrapper whenever they change.
           systemd.user.services.cursor-agent-pin = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
             Unit = {
-              Description = "Pin ~/.local/bin cursor-agent/agent to the Nix CLI";
+              Description = "Pin ~/.local/bin cursor-agent/agent to the key wrapper";
               # Updater churn must not trip the start-rate limit.
               StartLimitIntervalSec = 0;
             };
