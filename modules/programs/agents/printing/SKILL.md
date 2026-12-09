@@ -22,13 +22,13 @@ Printing is not undoable: for a test, use `echo "Test OK" | lp -o print-color-mo
 
 ```bash
 lpstat -p -o                         # printer state and queued jobs
-ipptool -tv ipp://<ip>/ipp/print get-printer-attributes.test | grep -E "printer-state |state-reasons"
+ipptool -tv ipp://localhost/printers/Canon_TS3400 get-printer-attributes.test | grep -E "printer-state |state-reasons"
 ```
 
 `media-empty-error`, `media-needed-error` or `spool-area-full-report` in `printer-state-reasons` means out of paper: tell the user to load paper; the queued job then prints. Do not resend.
 
 ## Fix
 
-- Stuck job: `cancel <job-id>` (or `cancel -a` only if the user agrees).
+- Stuck job: `cancel <job-id>` (or `cancel -a Canon_TS3400` only if the user agrees).
 - Printer not found: `avahi-browse -rt _ipp._tcp` should list `Canon TS3400 series`. If not, the printer is off or on another network.
 - Setup lives in dotfiles `modules/programs/home-printing.linux.nix`.
