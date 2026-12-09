@@ -31,6 +31,32 @@ let
   defaultPackage = pkgs.callPackage ./_package.nix { inherit version; };
   defaultServerPackage = pkgs.callPackage ./_server.nix { inherit version; };
 
+  # Computer Use (`orca computer`) shells out to PATH `python3` and needs
+  # PyGObject + Atspi typelibs on that same interpreter. Bare `python3` from
+  # elsewhere on the system profile cannot `import gi`. Wrap a withPackages
+  # env so GI_TYPELIB_PATH is set even outside nix-shell (setup hooks do not
+  # run for environment.systemPackages).
+  orcaComputerUsePython =
+    let
+      pythonEnv = pkgs.python3.withPackages (ps: [ ps.pygobject3 ]);
+      giLibs = with pkgs; [
+        at-spi2-core
+        glib
+        gobject-introspection
+      ];
+      giPath = lib.makeSearchPathOutput "lib" "lib/girepository-1.0" giLibs;
+    in
+    pkgs.runCommand "python3-orca-computer-use"
+      {
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+      }
+      ''
+        mkdir -p $out/bin
+        makeWrapper ${pythonEnv}/bin/python3 $out/bin/python3 \
+          --prefix GI_TYPELIB_PATH : ${lib.escapeShellArg giPath}
+        ln -sf python3 $out/bin/python
+      '';
+
   # Sparse checkout of skills/ only (full repo is hundreds of MB).
   # Bump with version:
   #   nix-build -E 'with import <nixpkgs> {}; fetchFromGitHub {
@@ -239,6 +265,13 @@ in
       (env.selectPlatform {
         linux = {
           home-manager.users.${env.user}.home.packages = [ cfg.package ];
+
+          # Expose gi+Atspi on /run/current-system/sw/bin/python3 (what Orca
+          # resolves). Also enable the a11y bus — when disabled, NixOS sets
+          # NO_AT_BRIDGE=1 / GTK_A11Y=none and Computer Use cannot work.
+          # hiPrio: win bin/python3 collision with bare python3 from dev-pkgs.
+          environment.systemPackages = [ (lib.hiPrio orcaComputerUsePython) ];
+          services.gnome.at-spi2-core.enable = true;
         };
 
         darwin = {
