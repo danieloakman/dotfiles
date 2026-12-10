@@ -12,6 +12,14 @@ let
 
   tokenKeyFile = config.sops.secrets.gphotos_cli_tokenstore_key.path;
 
+  # Shared album-name check (genConfig and sync): '/' would nest the staging
+  # path, a leading '-' would be read as an option.
+  albumCheck = ''
+    album_valid() {
+      [[ -n $1 && $1 != */* && $1 != -* ]]
+    }
+  '';
+
   # Writes config.hjson (JSON is valid hjson) with one job per album arg.
   # Secrets are read from files, never passed in argv.
   genConfig = pkgs.writeShellApplication {
@@ -22,22 +30,31 @@ let
       config_dir=${lib.escapeShellArg cfg.config-dir}
       staging=${lib.escapeShellArg cfg.staging-root}
       mkdir -p "$config_dir"
+      trap 'rm -f "$config_dir/config.hjson.tmp"' EXIT
 
+      ${albumCheck}
+      for a in "$@"; do
+        album_valid "$a" || { echo "Invalid album name: $a" >&2; exit 1; }
+      done
+
+      # Via env (not argv, which is world-readable in /proc/<pid>/cmdline).
       ${if accountIsFile then ''
         account=$(tr -d '\r\n' < ${lib.escapeShellArg cfg.account})
       '' else ''
         account=${lib.escapeShellArg cfg.account}
       ''}
+      export account
 
       jq -n \
-        --arg account "$account" \
         --arg staging "$staging" \
         --rawfile creds ${lib.escapeShellArg cfg.credentials-file} \
         --args '
           ($creds | fromjson | (.installed // .web)) as $c
+          | (if ($c | type) == "object" and ($c.client_id // "") != "" and ($c.client_secret // "") != ""
+             then . else error("credentials file lacks client_id/client_secret") end)
           | {
               APIAppCredentials: { ClientID: $c.client_id, ClientSecret: $c.client_secret },
-              Account: $account,
+              Account: $ENV.account,
               SecretsBackendType: "file",
               Jobs: [ $ARGS.positional[] | {
                 SourceFolder: ($staging + "/" + .),
@@ -46,18 +63,19 @@ let
                 IncludePatterns: ["_IMAGE_EXTENSIONS_", "_ALL_VIDEO_FILES_"],
                 ExcludePatterns: []
               } ]
-            }' "$@" > "$config_dir/config.hjson.tmp"
+            }' -- "$@" > "$config_dir/config.hjson.tmp"
       mv "$config_dir/config.hjson.tmp" "$config_dir/config.hjson"
     '';
   };
 
-  # Shared by the sync service and the one-time `auth` run. Generates
-  # config.hjson for all albums when missing so `auth` works before first sync.
+  # Shared by the sync service and the one-time `auth` run. Regenerates
+  # config.hjson for all albums so `auth` works before the first sync, unless
+  # the sync (which writes its own exported subset) sets IMMICH_GPHOTOS_KEEP_CONFIG.
   cli = pkgs.writeShellApplication {
     name = "immich-gphotos-cli";
     runtimeInputs = [ gphotos-uploader-cli genConfig pkgs.coreutils ];
     text = ''
-      if [[ ! -e ${lib.escapeShellArg "${cfg.config-dir}/config.hjson"} ]]; then
+      if [[ -z ''${IMMICH_GPHOTOS_KEEP_CONFIG:-} ]]; then
         immich-gphotos-gen-config ${lib.escapeShellArgs cfg.albums}
       fi
       GPHOTOS_CLI_TOKENSTORE_KEY=$(tr -d '\r\n' < ${lib.escapeShellArg tokenKeyFile})
@@ -156,10 +174,11 @@ let
         mv "$state.tmp" "$state"
       }
 
+      ${albumCheck}
       exported=()
       for album in "''${albums[@]}"; do
-        if [[ $album == */* ]]; then
-          echo "Album name must not contain '/': $album" >&2
+        if ! album_valid "$album"; then
+          echo "Invalid album name (empty, contains '/' or starts with '-'): $album" >&2
           failures=$((failures + 1))
           continue
         fi
@@ -177,6 +196,7 @@ let
       fi
 
       immich-gphotos-gen-config "''${exported[@]}"
+      export IMMICH_GPHOTOS_KEEP_CONFIG=1
 
       immich-gphotos-cli push || failures=$((failures + 1))
 
