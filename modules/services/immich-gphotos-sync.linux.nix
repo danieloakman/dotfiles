@@ -111,22 +111,31 @@ let
       api() {
         curl -fsS --max-time 60 --retry 3 --retry-all-errors -H @"$tmp/headers" "$server$1" "''${@:2}"
       }
+      # Returns 0 on success, 44 on HTTP 404 (original missing), 1 on any other failure.
       download() {
-        curl -fsS --max-time 3600 --retry 3 --retry-all-errors -H @"$tmp/headers" "$server/api/assets/$1/original" -o "$2"
+        local code
+        code=$(curl -sS --max-time 3600 --retry 3 --retry-all-errors -H @"$tmp/headers" \
+          -w '%{http_code}' "$server/api/assets/$1/original" -o "$2") || return 1
+        case $code in
+          200) return 0 ;;
+          404) return 44 ;;
+          *) echo "HTTP $code downloading $1" >&2; return 1 ;;
+        esac
       }
 
       mkdir -p "$staging/.state" "$config_dir"
 
-      # Lists "<assetId>\t<originalFileName>" for one album (cursor-paginated).
+      # Lists "<assetId>\t<originalFileName>" for one album. Immich v3 search
+      # paginates by page number (nextPage); nextCursor is always null.
+      # Trashed assets are excluded by default; archived ones are included.
       list_assets() {
-        local id=$1 cursor="" body resp
+        local id=$1 page=1 body resp
         while :; do
-          body=$(jq -n --arg id "$id" --arg c "$cursor" \
-            '{albumIds: [$id], size: 1000} + (if $c == "" then {} else {cursor: $c} end)')
+          body=$(jq -n --arg id "$id" --argjson p "$page" '{albumIds: [$id], size: 1000, page: $p}')
           resp=$(api /api/search/metadata -X POST -H 'Content-Type: application/json' -d @- <<<"$body") || return 1
           jq -r '.assets.items[] | [.id, .originalFileName] | @tsv' <<<"$resp"
-          cursor=$(jq -r '.assets.nextCursor // empty' <<<"$resp")
-          [[ -n $cursor ]] || break
+          page=$(jq -r '.assets.nextPage // empty' <<<"$resp")
+          [[ -n $page ]] || break
         done
       }
 
@@ -147,8 +156,10 @@ let
         touch "$state"
         find "$dir" -maxdepth 1 -name '*.part' -delete
 
-        local current
+        local current listed downloaded=0 skipped=0 failed=0 rc
         current=$(cut -f1 <<<"$assets")
+        listed=$(grep -c . <<<"$current" || true)
+        echo "[$album] listed $listed assets"
 
         local aid name ext file
         while IFS=$'\t' read -r aid name; do
@@ -160,15 +171,25 @@ let
             [[ -z $ext ]] || ext=".$ext"
           fi
           file="$dir/''${aid}__$(date +%s)$ext"
-          if download "$aid" "$file.part"; then
+          rc=0
+          download "$aid" "$file.part" || rc=$?
+          if [[ $rc -eq 0 ]]; then
             mv "$file.part" "$file"
             echo "$aid" >> "$state"
+            downloaded=$((downloaded + 1))
+            [[ $((downloaded % 100)) -ne 0 ]] || echo "[$album] downloaded $downloaded so far"
+          elif [[ $rc -eq 44 ]]; then
+            rm -f "$file.part"
+            echo "Warning: original missing (404), skipping: $album/$aid" >&2
+            skipped=$((skipped + 1))
           else
             rm -f "$file.part"
             echo "Download failed: $album/$aid" >&2
+            failed=$((failed + 1))
             failures=$((failures + 1))
           fi
         done <<<"$assets"
+        echo "[$album] downloaded $downloaded, skipped $skipped (404), failed $failed, listed $listed"
 
         # Prune staged files and state entries for assets no longer in the album.
         local f base
