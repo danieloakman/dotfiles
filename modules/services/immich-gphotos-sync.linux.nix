@@ -12,11 +12,72 @@ let
 
   tokenKeyFile = config.sops.secrets.gphotos_cli_tokenstore_key.path;
 
-  # Shared by the sync service and the one-time `auth` run.
+  # Shared album-name check (genConfig and sync): '/' would nest the staging
+  # path, a leading '-' would be read as an option.
+  albumCheck = ''
+    album_valid() {
+      [[ -n $1 && $1 != */* && $1 != -* ]]
+    }
+  '';
+
+  # Writes config.hjson (JSON is valid hjson) with one job per album arg.
+  # Secrets are read from files, never passed in argv.
+  genConfig = pkgs.writeShellApplication {
+    name = "immich-gphotos-gen-config";
+    runtimeInputs = with pkgs; [ coreutils jq ];
+    text = ''
+      umask 077
+      config_dir=${lib.escapeShellArg cfg.config-dir}
+      staging=${lib.escapeShellArg cfg.staging-root}
+      mkdir -p "$config_dir"
+      trap 'rm -f "$config_dir/config.hjson.tmp"' EXIT
+
+      ${albumCheck}
+      for a in "$@"; do
+        album_valid "$a" || { echo "Invalid album name: $a" >&2; exit 1; }
+      done
+
+      # Via env (not argv, which is world-readable in /proc/<pid>/cmdline).
+      ${if accountIsFile then ''
+        account=$(tr -d '\r\n' < ${lib.escapeShellArg cfg.account})
+      '' else ''
+        account=${lib.escapeShellArg cfg.account}
+      ''}
+      export account
+
+      jq -n \
+        --arg staging "$staging" \
+        --rawfile creds ${lib.escapeShellArg cfg.credentials-file} \
+        --args '
+          ($creds | fromjson | (.installed // .web)) as $c
+          | (if ($c | type) == "object" and ($c.client_id // "") != "" and ($c.client_secret // "") != ""
+             then . else error("credentials file lacks client_id/client_secret") end)
+          | {
+              APIAppCredentials: { ClientID: $c.client_id, ClientSecret: $c.client_secret },
+              Account: $ENV.account,
+              SecretsBackendType: "file",
+              Jobs: [ $ARGS.positional[] | {
+                SourceFolder: ($staging + "/" + .),
+                Album: ("name:" + .),
+                DeleteAfterUpload: true,
+                IncludePatterns: ["_IMAGE_EXTENSIONS_", "_ALL_VIDEO_FILES_"],
+                ExcludePatterns: []
+              } ]
+            }' -- "$@" > "$config_dir/config.hjson.tmp"
+      mv "$config_dir/config.hjson.tmp" "$config_dir/config.hjson"
+    '';
+  };
+
+  # Shared by the sync service and the one-time `auth` run. Regenerates
+  # config.hjson for all albums so `auth` works before the first sync, unless
+  # the sync (which writes its own exported subset) sets IMMICH_GPHOTOS_KEEP_CONFIG.
   cli = pkgs.writeShellApplication {
     name = "immich-gphotos-cli";
-    runtimeInputs = [ gphotos-uploader-cli ];
+    runtimeInputs = [ gphotos-uploader-cli genConfig pkgs.coreutils ];
     text = ''
+      if [[ -z ''${IMMICH_GPHOTOS_KEEP_CONFIG:-} ]]; then
+        immich-gphotos-gen-config ${lib.escapeShellArgs cfg.albums}
+      fi
       GPHOTOS_CLI_TOKENSTORE_KEY=$(tr -d '\r\n' < ${lib.escapeShellArg tokenKeyFile})
       export GPHOTOS_CLI_TOKENSTORE_KEY
       exec gphotos-uploader-cli --config ${lib.escapeShellArg cfg.config-dir} "$@"
@@ -25,7 +86,7 @@ let
 
   sync = pkgs.writeShellApplication {
     name = "immich-gphotos-sync";
-    runtimeInputs = with pkgs; [ coreutils curl jq gnugrep findutils cli ];
+    runtimeInputs = with pkgs; [ coreutils curl jq gnugrep findutils cli genConfig ];
     text = ''
       umask 077
       server=${lib.escapeShellArg "http://127.0.0.1:${toString immichCfg.port}"}
@@ -39,11 +100,6 @@ let
 
       # Secrets go to files so they never appear in argv (/proc/<pid>/cmdline).
       printf 'x-api-key: %s\n' "$(tr -d '\r\n' < ${lib.escapeShellArg immichCfg.immich-go.api-key})" > "$tmp/headers"
-      ${if accountIsFile then ''
-        tr -d '\r\n' < ${lib.escapeShellArg cfg.account} > "$tmp/account"
-      '' else ''
-        printf '%s' ${lib.escapeShellArg cfg.account} > "$tmp/account"
-      ''}
 
       api() {
         curl -fsS --max-time 60 --retry 3 --retry-all-errors -H @"$tmp/headers" "$server$1" "''${@:2}"
@@ -118,10 +174,11 @@ let
         mv "$state.tmp" "$state"
       }
 
+      ${albumCheck}
       exported=()
       for album in "''${albums[@]}"; do
-        if [[ $album == */* ]]; then
-          echo "Album name must not contain '/': $album" >&2
+        if ! album_valid "$album"; then
+          echo "Invalid album name (empty, contains '/' or starts with '-'): $album" >&2
           failures=$((failures + 1))
           continue
         fi
@@ -138,26 +195,8 @@ let
         exit 1
       fi
 
-      # Regenerate config.hjson (JSON is valid hjson) from the OAuth client file.
-      jq -n \
-        --rawfile account "$tmp/account" \
-        --arg staging "$staging" \
-        --rawfile creds ${lib.escapeShellArg cfg.credentials-file} \
-        --args '
-          ($creds | fromjson | (.installed // .web)) as $c
-          | {
-              APIAppCredentials: { ClientID: $c.client_id, ClientSecret: $c.client_secret },
-              Account: $account,
-              SecretsBackendType: "file",
-              Jobs: [ $ARGS.positional[] | {
-                SourceFolder: ($staging + "/" + .),
-                Album: ("name:" + .),
-                DeleteAfterUpload: true,
-                IncludePatterns: ["_IMAGE_EXTENSIONS_", "_ALL_VIDEO_FILES_"],
-                ExcludePatterns: []
-              } ]
-            }' "''${exported[@]}" > "$config_dir/config.hjson.tmp"
-      mv "$config_dir/config.hjson.tmp" "$config_dir/config.hjson"
+      immich-gphotos-gen-config "''${exported[@]}"
+      export IMMICH_GPHOTOS_KEEP_CONFIG=1
 
       immich-gphotos-cli push || failures=$((failures + 1))
 
