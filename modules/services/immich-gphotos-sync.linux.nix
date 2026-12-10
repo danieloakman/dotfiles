@@ -111,11 +111,17 @@ let
       api() {
         curl -fsS --max-time 60 --retry 3 --retry-all-errors -H @"$tmp/headers" "$server$1" "''${@:2}"
       }
-      # Returns 0 on success, 44 on HTTP 404 (original missing), 1 on any other failure.
+      # Returns 0 on success, 44 on HTTP 404 (original missing), 2 on curl
+      # transport errors (Immich down: caller aborts the album), 1 otherwise.
       download() {
-        local code
+        local code rc=0
         code=$(curl -sS --max-time 3600 --retry 3 --retry-all-errors -H @"$tmp/headers" \
-          -w '%{http_code}' "$server/api/assets/$1/original" -o "$2") || return 1
+          -w '%{http_code}' "$server/api/assets/$1/original" -o "$2") || rc=$?
+        case $rc in
+          0) ;;
+          6|7|28) echo "Transport error (curl $rc) downloading $1" >&2; return 2 ;;
+          *) echo "curl error $rc downloading $1" >&2; return 1 ;;
+        esac
         case $code in
           200) return 0 ;;
           404) return 44 ;;
@@ -125,17 +131,31 @@ let
 
       mkdir -p "$staging/.state" "$config_dir"
 
-      # Lists "<assetId>\t<originalFileName>" for one album. Immich v3 search
-      # paginates by page number (nextPage); nextCursor is always null.
-      # Trashed assets are excluded by default; archived ones are included.
+      # Lists "<assetId>\t<originalFileName>" for one album; $2 caps the page count.
+      # Observed on Immich 3.4.1 (mara): the search response has nextCursor null
+      # and nextPage "2" for a 1648-asset album, so a cursor loop stops after
+      # page 1 (1000 assets). `page`/`albumIds` are marked deprecated in the
+      # v3.4.1 OpenAPI spec but are what the server honours; revisit on upgrade.
+      # Trashed/archived handling follows Immich search defaults (not verified).
       list_assets() {
-        local id=$1 page=1 body resp
+        local id=$1 max_pages=$2 page=1 body resp n next
         while :; do
-          body=$(jq -n --arg id "$id" --argjson p "$page" '{albumIds: [$id], size: 1000, page: $p}')
+          body=$(jq -n --arg id "$id" --argjson p "$page" '{albumIds: [$id], size: 1000, page: $p}') || return 1
           resp=$(api /api/search/metadata -X POST -H 'Content-Type: application/json' -d @- <<<"$body") || return 1
-          jq -r '.assets.items[] | [.id, .originalFileName] | @tsv' <<<"$resp"
-          page=$(jq -r '.assets.nextPage // empty' <<<"$resp")
-          [[ -n $page ]] || break
+          jq -e '.assets.items | type == "array"' <<<"$resp" >/dev/null || {
+            echo "Unexpected search response for album $id" >&2
+            return 1
+          }
+          n=$(jq -r '.assets.items | length' <<<"$resp") || return 1
+          [[ $n -gt 0 ]] || break
+          jq -r '.assets.items[] | [.id, .originalFileName] | @tsv' <<<"$resp" || return 1
+          next=$(jq -r '.assets.nextPage // empty' <<<"$resp") || return 1
+          [[ -n $next ]] || break
+          if ! [[ $next =~ ^[0-9]+$ ]] || [[ $next -le $page || $next -gt $max_pages ]]; then
+            echo "Unexpected nextPage '$next' (page $page, max $max_pages)" >&2
+            return 1
+          fi
+          page=$next
         done
       }
 
@@ -143,23 +163,31 @@ let
       # DeleteAfterUpload empties the folder, so exported ids live in .state, not on disk.
       # File names carry an epoch so a removed-then-re-added asset gets a new path
       # (the uploader tracker is keyed by path and would otherwise skip it).
+      # Called inside `if`, so errexit is off here: every step is checked explicitly.
       export_album() {
         local album=$1 dir="$staging/$1" state="$staging/.state/$1.ids"
-        local id assets
-        id=$(api /api/albums | jq -r --arg n "$album" '[.[] | select(.albumName == $n)][0].id // empty') || return 1
+        local id count albums_json assets
+        albums_json=$(api /api/albums) || return 1
+        id=$(jq -r --arg n "$album" '[.[] | select(.albumName == $n)][0].id // empty' <<<"$albums_json") || return 1
         if [[ -z $id ]]; then
           echo "Immich album not found: $album" >&2
           return 1
         fi
-        assets=$(list_assets "$id") || return 1
-        mkdir -p "$dir"
-        touch "$state"
-        find "$dir" -maxdepth 1 -name '*.part' -delete
+        count=$(jq -r --arg n "$album" '[.[] | select(.albumName == $n)][0].assetCount // 0' <<<"$albums_json") || return 1
+        assets=$(list_assets "$id" $(((count + 999) / 1000 + 1))) || return 1
+        mkdir -p "$dir" || return 1
+        touch "$state" || return 1
+        find "$dir" -maxdepth 1 -name '*.part' -delete || return 1
 
         local current listed downloaded=0 skipped=0 failed=0 rc
         current=$(cut -f1 <<<"$assets")
         listed=$(grep -c . <<<"$current" || true)
-        echo "[$album] listed $listed assets"
+        echo "[$album] listed $listed assets (album reports $count)"
+        # Never prune on an empty listing while Immich says the album has assets.
+        if [[ $listed -eq 0 && $count -gt 0 ]]; then
+          echo "[$album] empty listing but album has $count assets; aborting without pruning" >&2
+          return 1
+        fi
 
         local aid name ext file
         while IFS=$'\t' read -r aid name; do
@@ -173,33 +201,66 @@ let
           file="$dir/''${aid}__$(date +%s)$ext"
           rc=0
           download "$aid" "$file.part" || rc=$?
-          if [[ $rc -eq 0 ]]; then
-            mv "$file.part" "$file"
-            echo "$aid" >> "$state"
-            downloaded=$((downloaded + 1))
-            [[ $((downloaded % 100)) -ne 0 ]] || echo "[$album] downloaded $downloaded so far"
-          elif [[ $rc -eq 44 ]]; then
-            rm -f "$file.part"
-            echo "Warning: original missing (404), skipping: $album/$aid" >&2
-            skipped=$((skipped + 1))
-          else
-            rm -f "$file.part"
-            echo "Download failed: $album/$aid" >&2
-            failed=$((failed + 1))
-            failures=$((failures + 1))
-          fi
+          case $rc in
+            0)
+              if mv "$file.part" "$file" && echo "$aid" >> "$state"; then
+                downloaded=$((downloaded + 1))
+                [[ $((downloaded % 100)) -ne 0 ]] || echo "[$album] downloaded $downloaded so far"
+              else
+                # Not recorded in state: drop the file so the next run retries it.
+                rm -f "$file.part" "$file"
+                echo "Staging failed: $album/$aid" >&2
+                failed=$((failed + 1))
+                failures=$((failures + 1))
+              fi
+              ;;
+            44)
+              rm -f "$file.part"
+              echo "Warning: original missing (404), skipping: $album/$aid" >&2
+              skipped=$((skipped + 1))
+              ;;
+            2)
+              rm -f "$file.part"
+              failures=$((failures + 1))
+              echo "[$album] aborting: Immich unreachable (downloaded $downloaded, skipped $skipped, failed $failed, listed $listed)" >&2
+              return 1
+              ;;
+            *)
+              rm -f "$file.part"
+              echo "Download failed: $album/$aid" >&2
+              failed=$((failed + 1))
+              failures=$((failures + 1))
+              ;;
+          esac
         done <<<"$assets"
         echo "[$album] downloaded $downloaded, skipped $skipped (404), failed $failed, listed $listed"
 
+        # One-off 404s are warnings; every asset 404ing means something systemic.
+        if [[ $listed -gt 0 && $skipped -eq $listed ]]; then
+          echo "[$album] every listed asset returned 404; treating as failure" >&2
+          failures=$((failures + 1))
+          return 1
+        fi
+
         # Prune staged files and state entries for assets no longer in the album.
-        local f base
+        local f base prune_failed=0
+        find "$dir" -maxdepth 1 -type f -print0 > "$tmp/staged" || return 1
         while IFS= read -r -d "" f; do
           base=$(basename "$f")
           base=''${base%%__*}
-          grep -qxF "$base" <<<"$current" || rm -f -- "$f"
-        done < <(find "$dir" -maxdepth 1 -type f -print0)
-        { grep -xFf <(printf '%s\n' "$current") "$state" || true; } > "$state.tmp"
-        mv "$state.tmp" "$state"
+          if ! grep -qxF "$base" <<<"$current"; then
+            rm -f -- "$f" || {
+              echo "Prune failed: $f" >&2
+              prune_failed=1
+            }
+          fi
+        done < "$tmp/staged"
+        { grep -xFf <(printf '%s\n' "$current") "$state" || true; } > "$state.tmp" || return 1
+        mv "$state.tmp" "$state" || return 1
+        if [[ $prune_failed -ne 0 ]]; then
+          failures=$((failures + 1))
+          return 1
+        fi
       }
 
       ${albumCheck}
@@ -300,7 +361,7 @@ in
     systemd.services.immich-gphotos-sync = {
       description = "Sync Immich albums to Google Photos";
       after = [ "immich-server.service" "network-online.target" ];
-      wants = [ "network-online.target" ];
+      wants = [ "network-online.target" "immich-server.service" ];
       unitConfig.RequiresMountsFor = [ cfg.staging-root cfg.config-dir ];
       serviceConfig = {
         Type = "oneshot";
