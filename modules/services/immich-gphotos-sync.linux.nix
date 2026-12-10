@@ -10,6 +10,8 @@ let
   # Type is str only: a Nix path literal would be copied into the world-readable store.
   accountIsFile = lib.hasPrefix "/" cfg.account;
 
+  includePatterns = builtins.toJSON ([ "_IMAGE_EXTENSIONS_" ] ++ lib.optional cfg.include-videos "_ALL_VIDEO_FILES_");
+
   tokenKeyFile = config.sops.secrets.gphotos_cli_tokenstore_key.path;
 
   # Shared album-name check (genConfig and sync): '/' would nest the staging
@@ -67,7 +69,7 @@ let
                 SourceFolder: ($staging + "/" + .),
                 Album: ("name:" + .),
                 DeleteAfterUpload: true,
-                IncludePatterns: ["_IMAGE_EXTENSIONS_", "_ALL_VIDEO_FILES_"],
+                IncludePatterns: ${includePatterns},
                 ExcludePatterns: []
               } ]
             }' -- "$@" > "$config_dir/config.hjson.tmp"
@@ -100,6 +102,7 @@ let
       staging=${lib.escapeShellArg cfg.staging-root}
       config_dir=${lib.escapeShellArg cfg.config-dir}
       albums=(${lib.escapeShellArgs cfg.albums})
+      include_videos=${if cfg.include-videos then "1" else "0"}
       failures=0
 
       tmp=$(mktemp -d)
@@ -131,16 +134,19 @@ let
 
       mkdir -p "$staging/.state" "$config_dir"
 
-      # Lists "<assetId>\t<originalFileName>" for one album; $2 caps the page count.
+      # Lists "<assetId>\t<originalFileName>\t<bytes>" for one album; $2 caps the page count.
       # Observed on Immich 3.4.1 (mara): the search response has nextCursor null
       # and nextPage "2" for a 1648-asset album, so a cursor loop stops after
       # page 1 (1000 assets). `page`/`albumIds` are marked deprecated in the
       # v3.4.1 OpenAPI spec but are what the server honours; revisit on upgrade.
       # Trashed/archived handling follows Immich search defaults (not verified).
+      # Without videos the query filters `type: IMAGE` (flat `type` is deprecated
+      # in v3.4.1 but honoured, like `albumIds`).
       list_assets() {
         local id=$1 max_pages=$2 page=1 body resp n next
         while :; do
-          body=$(jq -n --arg id "$id" --argjson p "$page" '{albumIds: [$id], size: 1000, page: $p}') || return 1
+          body=$(jq -n --arg id "$id" --argjson p "$page" --argjson v "$include_videos" \
+            '{albumIds: [$id], size: 1000, page: $p, withExif: true} + (if $v == 1 then {} else {type: "IMAGE"} end)') || return 1
           resp=$(api /api/search/metadata -X POST -H 'Content-Type: application/json' -d @- <<<"$body") || return 1
           jq -e '.assets.items | type == "array"' <<<"$resp" >/dev/null || {
             echo "Unexpected search response for album $id" >&2
@@ -148,7 +154,7 @@ let
           }
           n=$(jq -r '.assets.items | length' <<<"$resp") || return 1
           [[ $n -gt 0 ]] || break
-          jq -r '.assets.items[] | [.id, .originalFileName] | @tsv' <<<"$resp" || return 1
+          jq -r '.assets.items[] | [.id, .originalFileName, (.exifInfo.fileSizeInByte // 0)] | @tsv' <<<"$resp" || return 1
           next=$(jq -r '.assets.nextPage // empty' <<<"$resp") || return 1
           [[ -n $next ]] || break
           if ! [[ $next =~ ^[0-9]+$ ]] || [[ $next -le $page || $next -gt $max_pages ]]; then
@@ -182,15 +188,24 @@ let
         local current listed downloaded=0 skipped=0 failed=0 rc
         current=$(cut -f1 <<<"$assets")
         listed=$(grep -c . <<<"$current" || true)
-        echo "[$album] listed $listed assets (album reports $count)"
+        echo "[$album] listed $listed assets (album reports $count; videos $([[ $include_videos -eq 1 ]] && echo included || echo excluded))"
         # Never prune on an empty listing while Immich says the album has assets.
         if [[ $listed -eq 0 && $count -gt 0 ]]; then
           echo "[$album] empty listing but album has $count assets; aborting without pruning" >&2
           return 1
         fi
 
-        local aid name ext file
-        while IFS=$'\t' read -r aid name; do
+        # Upload size preview: assets not yet staged.
+        local aid name size ext file pending=0 pending_bytes=0
+        while IFS=$'\t' read -r aid name size; do
+          [[ -n $aid ]] || continue
+          grep -qxF "$aid" "$state" && continue
+          pending=$((pending + 1))
+          pending_bytes=$((pending_bytes + ''${size:-0}))
+        done <<<"$assets"
+        echo "$album: $pending photos, ~$(numfmt --to=iec --suffix=B "$pending_bytes") to stage"
+
+        while IFS=$'\t' read -r aid name size; do
           [[ -n $aid ]] || continue
           grep -qxF "$aid" "$state" && continue
           ext=""
@@ -242,7 +257,9 @@ let
           return 1
         fi
 
-        # Prune staged files and state entries for assets no longer in the album.
+        # Prune staged files and state entries for assets no longer listed. With
+      # videos disabled the listing is images only, so staged videos and their
+      # state ids are dropped too. Only reached after a non-empty-vs-count check.
         local f base prune_failed=0
         find "$dir" -maxdepth 1 -type f -print0 > "$tmp/staged" || return 1
         while IFS= read -r -d "" f; do
@@ -329,6 +346,11 @@ in
       default = config.sops.secrets."gcloud_credentials.json".path;
       defaultText = lib.literalExpression ''config.sops.secrets."gcloud_credentials.json".path'';
       description = "Runtime path of the Google OAuth client JSON (installed or web).";
+    };
+    include-videos = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Also export and upload videos. Off by default (photos only) to limit Google Photos quota use.";
     };
     interval = lib.mkOption {
       type = lib.types.str;
