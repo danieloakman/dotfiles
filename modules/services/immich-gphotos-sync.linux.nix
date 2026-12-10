@@ -134,7 +134,8 @@ let
 
       mkdir -p "$staging/.state" "$config_dir"
 
-      # Lists "<assetId>\t<originalFileName>\t<bytes>" for one album; $2 caps the page count.
+      # Lists "<assetId>US<type>US<bytes or -1>US<originalFileName>" (US = 0x1f,
+      # not whitespace so empty fields keep their column) for one album; $2 caps the page count.
       # Observed on Immich 3.4.1 (mara): the search response has nextCursor null
       # and nextPage "2" for a 1648-asset album, so a cursor loop stops after
       # page 1 (1000 assets). `page`/`albumIds` are marked deprecated in the
@@ -154,7 +155,7 @@ let
           }
           n=$(jq -r '.assets.items | length' <<<"$resp") || return 1
           [[ $n -gt 0 ]] || break
-          jq -r '.assets.items[] | [.id, .originalFileName, (.exifInfo.fileSizeInByte // 0)] | @tsv' <<<"$resp" || return 1
+          jq -r '.assets.items[] | [.id, .type, ((.exifInfo.fileSizeInByte // -1) | tostring), (.originalFileName // "")] | join("\u001f")' <<<"$resp" || return 1
           next=$(jq -r '.assets.nextPage // empty' <<<"$resp") || return 1
           [[ -n $next ]] || break
           if ! [[ $next =~ ^[0-9]+$ ]] || [[ $next -le $page || $next -gt $max_pages ]]; then
@@ -163,6 +164,18 @@ let
           fi
           page=$next
         done
+      }
+
+      # Prints the number of assets Immich says match the same filter as
+      # list_assets (POST /api/search/statistics, `total`). Fails if unusable.
+      expected_total() {
+        local body resp total
+        body=$(jq -n --arg id "$1" --argjson v "$include_videos" \
+          '{albumIds: [$id]} + (if $v == 1 then {} else {type: "IMAGE"} end)') || return 1
+        resp=$(api /api/search/statistics -X POST -H 'Content-Type: application/json' -d @- <<<"$body") || return 1
+        total=$(jq -r '.total | if type == "number" then floor else empty end' <<<"$resp") || return 1
+        [[ $total =~ ^[0-9]+$ ]] || return 1
+        echo "$total"
       }
 
       # Export: download missing originals, prune assets that left the album.
@@ -186,27 +199,58 @@ let
         find "$dir" -maxdepth 1 -name '*.part' -delete || return 1
 
         local current listed downloaded=0 skipped=0 failed=0 rc
-        current=$(cut -f1 <<<"$assets")
+        local us=$'\x1f' expected="" prune_ok=1 nonimage=0 noexif=0 label=photos
+        [[ $include_videos -eq 0 ]] || label=assets
+        current=$(cut -d "$us" -f1 <<<"$assets")
         listed=$(grep -c . <<<"$current" || true)
-        echo "[$album] listed $listed assets (album reports $count; videos $([[ $include_videos -eq 1 ]] && echo included || echo excluded))"
-        # Never prune on an empty listing while Immich says the album has assets.
-        if [[ $listed -eq 0 && $count -gt 0 ]]; then
-          echo "[$album] empty listing but album has $count assets; aborting without pruning" >&2
-          return 1
+        echo "[$album] listed $listed $label (album reports $count; videos $([[ $include_videos -eq 1 ]] && echo included || echo excluded))"
+
+        # Prune only when the listing is provably complete: it must match
+        # Immich's own total for the same filter.
+        if expected=$(expected_total "$id"); then
+          if [[ $listed -ne $expected ]]; then
+            echo "[$album] WARNING: listed $listed but Immich reports $expected; skipping prune" >&2
+            prune_ok=0
+            failures=$((failures + 1))
+          fi
+        else
+          echo "[$album] WARNING: could not get expected total; skipping prune" >&2
+          prune_ok=0
+          # Without a total, an empty listing of a non-empty album is not trusted.
+          if [[ $listed -eq 0 && $count -gt 0 ]]; then
+            echo "[$album] empty listing but album has $count assets; aborting" >&2
+            return 1
+          fi
+        fi
+        if [[ $include_videos -eq 0 && $listed -gt 0 ]]; then
+          nonimage=$(cut -d "$us" -f2 <<<"$assets" | grep -vc '^IMAGE$' || true)
+          if [[ $nonimage -gt 0 ]]; then
+            echo "[$album] WARNING: $nonimage non-image assets in images-only listing (type filter ignored?); not staging them, skipping prune" >&2
+            prune_ok=0
+          fi
+        fi
+        if [[ $listed -gt 0 ]]; then
+          noexif=$(cut -d "$us" -f3 <<<"$assets" | grep -c '^-1$' || true)
+          if [[ $((noexif * 2)) -gt $listed ]]; then
+            echo "[$album] WARNING: exifInfo missing on $noexif of $listed assets; size estimate unreliable, skipping prune" >&2
+            prune_ok=0
+          fi
         fi
 
         # Upload size preview: assets not yet staged.
-        local aid name size ext file pending=0 pending_bytes=0
-        while IFS=$'\t' read -r aid name size; do
+        local aid atype name size ext file pending=0 pending_bytes=0
+        while IFS=$us read -r aid atype size name; do
           [[ -n $aid ]] || continue
+          [[ $include_videos -eq 1 || $atype == IMAGE ]] || continue
           grep -qxF "$aid" "$state" && continue
           pending=$((pending + 1))
-          pending_bytes=$((pending_bytes + ''${size:-0}))
+          [[ $size =~ ^[0-9]+$ ]] && pending_bytes=$((pending_bytes + size))
         done <<<"$assets"
-        echo "$album: $pending photos, ~$(numfmt --to=iec --suffix=B "$pending_bytes") to stage"
+        echo "$album: $pending $label, ~$(numfmt --to=iec --suffix=B "$pending_bytes") to stage"
 
-        while IFS=$'\t' read -r aid name size; do
+        while IFS=$us read -r aid atype size name; do
           [[ -n $aid ]] || continue
+          [[ $include_videos -eq 1 || $atype == IMAGE ]] || continue
           grep -qxF "$aid" "$state" && continue
           ext=""
           if [[ $name == *.* ]]; then
@@ -257,22 +301,42 @@ let
           return 1
         fi
 
-        # Prune staged files and state entries for assets no longer listed. With
-      # videos disabled the listing is images only, so staged videos and their
-      # state ids are dropped too. Only reached after a non-empty-vs-count check.
-        local f base prune_failed=0
+        # Prune. Assets that left the album (set difference) only when the
+        # listing was verified complete (prune_ok). With videos disabled, staged
+        # video files are also removed by extension, which can never hit photos
+        # and is safe on a partial listing; their ids are dropped from state.
+        local f base fid fext drop prune_failed=0
+        : > "$tmp/drop"
         find "$dir" -maxdepth 1 -type f -print0 > "$tmp/staged" || return 1
         while IFS= read -r -d "" f; do
           base=$(basename "$f")
-          base=''${base%%__*}
-          if ! grep -qxF "$base" <<<"$current"; then
-            rm -f -- "$f" || {
+          fid=''${base%%__*}
+          drop=0
+          if grep -qxF "$fid" <<<"$current"; then
+            :
+          elif [[ $prune_ok -eq 1 ]]; then
+            drop=1
+          elif [[ $include_videos -eq 0 && $base == *.* ]]; then
+            fext=''${base##*.}
+            case ''${fext,,} in
+              mp4|m4v|mov|avi|mkv|webm|3gp|3g2|mpg|mpeg|mts|m2ts|wmv|flv|ogv) drop=1 ;;
+              *) ;;
+            esac
+          fi
+          if [[ $drop -eq 1 ]]; then
+            if rm -f -- "$f"; then
+              echo "$fid" >> "$tmp/drop" || return 1
+            else
               echo "Prune failed: $f" >&2
               prune_failed=1
-            }
+            fi
           fi
         done < "$tmp/staged"
-        { grep -xFf <(printf '%s\n' "$current") "$state" || true; } > "$state.tmp" || return 1
+        if [[ $prune_ok -eq 1 ]]; then
+          { grep -xFf <(printf '%s\n' "$current") "$state" || true; } > "$state.tmp" || return 1
+        else
+          { grep -vxFf "$tmp/drop" "$state" || true; } > "$state.tmp" || return 1
+        fi
         mv "$state.tmp" "$state" || return 1
         if [[ $prune_failed -ne 0 ]]; then
           failures=$((failures + 1))
@@ -350,7 +414,11 @@ in
     include-videos = lib.mkOption {
       type = lib.types.bool;
       default = false;
-      description = "Also export and upload videos. Off by default (photos only) to limit Google Photos quota use.";
+      description = ''
+        Also export and upload videos. Off by default (photos only) to limit
+        Google Photos quota use. Disabling it makes the next sync delete
+        already-staged videos and drop their ids from the sync state.
+      '';
     };
     interval = lib.mkOption {
       type = lib.types.str;
