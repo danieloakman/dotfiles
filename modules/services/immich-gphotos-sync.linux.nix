@@ -37,6 +37,13 @@ let
         album_valid "$a" || { echo "Invalid album name: $a" >&2; exit 1; }
       done
 
+      # The uploader validates job source folders exist, so `auth` and a
+      # manual `push` need them before the first sync. Modes match the service.
+      install -d -m 0750 "$staging"
+      for a in "$@"; do
+        install -d -m 0700 "$staging/$a"
+      done
+
       # Via env (not argv, which is world-readable in /proc/<pid>/cmdline).
       ${if accountIsFile then ''
         account=$(tr -d '\r\n' < ${lib.escapeShellArg cfg.account})
