@@ -106,6 +106,11 @@ in
         enable = true;
         immich-go.enable = true;
         media-location = "/run/media/HDD_1/immich";
+        gphotos-sync = {
+          enable = true;
+          albums = [ "Mimsly" ];
+          account = config.sops.secrets.personal_email.path;
+        };
       };
       # n8n.enable = true;
       paperless = {
