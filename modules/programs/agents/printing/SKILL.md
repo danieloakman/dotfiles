@@ -5,18 +5,18 @@ description: Print files on the home Canon TS3400 via CUPS (lp). Use when asked 
 
 # Printing
 
-Default printer: the home Canon TS3400 (queue `Canon_TS3400`, `dnssd://`, no fixed IP), set up on every Linux host. Only reachable when the host is on the home LAN. Only print what the user asked for. Output is colour A4 by default.
+Default printer: the home Canon TS3400 (queue `Canon_TS3400`, `dnssd://`, no fixed IP), set up on every Linux host. Only reachable when the host is on the home LAN. Only print what the user asked for. Output is colour A4 by default. Always pass `-o print-scaling=fit` so the page scales into the printable area (this Canon clips ~3–5 mm at the edges otherwise).
 
 ## Print
 
 ```bash
-lp file.pdf                                   # PDF, text, images
-lp -n 2 -o sides=one-sided file.pdf           # copies
-lp -o print-color-mode=monochrome -o print-quality=3 file.pdf   # cheap: black, draft
-lp -o page-ranges=1-2 file.pdf
+lp -o print-scaling=fit file.pdf                                   # PDF, text, images
+lp -n 2 -o print-scaling=fit -o sides=one-sided file.pdf           # copies
+lp -o print-scaling=fit -o print-color-mode=monochrome -o print-quality=3 file.pdf   # cheap: black, draft
+lp -o print-scaling=fit -o page-ranges=1-2 file.pdf
 ```
 
-Printing is not undoable: for a test, use `echo "Test OK" | lp -o print-color-mode=monochrome -o print-quality=3`.
+Printing is not undoable: for a test, use `echo "Test OK" | lp -o print-scaling=fit -o print-color-mode=monochrome -o print-quality=3`.
 
 ## Check
 
