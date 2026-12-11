@@ -4,6 +4,95 @@
 let
   cfg = config.my.programs.grok-bot;
   grokBotPackage = inputs.grok-bot.packages.${pkgs.stdenv.hostPlatform.system}.default;
+
+  # Bearer token is read at runtime and passed to curl on stdin (`-H @-`),
+  # never as an argv element. GROKBOT_WEBHOOK_SECRET_FILE overrides secretFile.
+  msgCli = pkgs.writeShellApplication {
+    name = "msg-grokbot";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.curl
+      pkgs.jq
+    ];
+    meta.description = "Post a message to Daniel's Grok Bot assistants";
+    text = ''
+      URL=${lib.escapeShellArg cfg.msgCli.webhookUrl}
+      to=mustang
+      subject=""
+      priority=normal
+      from="''${ORCA_BOT_NAME:-orca-agent}"
+
+      usage() {
+        printf '%s\n' \
+          'Usage: msg-grokbot [--to mustang|ragnar|roque|daniel] [--subject S] [--priority high|normal] [--from NAME] MESSAGE...' \
+          '       echo "message" | msg-grokbot --to ragnar'
+      }
+
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --to)
+            to="$2"
+            shift 2
+            ;;
+          --subject)
+            subject="$2"
+            shift 2
+            ;;
+          --priority)
+            priority="$2"
+            shift 2
+            ;;
+          --from)
+            from="$2"
+            shift 2
+            ;;
+          -h | --help)
+            usage
+            exit 0
+            ;;
+          --)
+            shift
+            break
+            ;;
+          *)
+            break
+            ;;
+        esac
+      done
+
+      if [[ $# -gt 0 ]]; then
+        msg="$*"
+      else
+        msg="$(cat)"
+      fi
+      [[ -n "$msg" ]] || {
+        echo "empty message" >&2
+        exit 1
+      }
+
+      if [[ -n ''${GROKBOT_WEBHOOK_SECRET_FILE:-} ]]; then
+        SECRET_FILE="$GROKBOT_WEBHOOK_SECRET_FILE"
+      else
+        SECRET_FILE="${cfg.msgCli.secretFile}"
+      fi
+
+      body=$(jq -n \
+        --arg from "$from" \
+        --arg to "$to" \
+        --arg subject "$subject" \
+        --arg message "$msg" \
+        --arg priority "$priority" \
+        '{from:$from,to:$to,subject:$subject,message:$message,priority:$priority}')
+
+      printf 'Authorization: Bearer %s\n' "$(cat "$SECRET_FILE")" |
+        curl -sS -f -X POST "$URL" \
+          -H @- \
+          -H 'Content-Type: application/json' \
+          --data-binary "$body" \
+          -o /dev/null \
+          -w '%{http_code}\n'
+    '';
+  };
 in
 {
   options.my.programs.grok-bot = {
@@ -18,9 +107,41 @@ in
       defaultText = lib.literalExpression "inputs.grok-bot.packages.\${pkgs.stdenv.hostPlatform.system}.default";
       description = "Grok Bot package.";
     };
+
+    msgCli = {
+      enable = lib.mkEnableOption ''
+        Install msg-grokbot, a CLI that posts {from,to,subject,message,priority}
+        to a Grok Bot automation webhook. Enabled on its own; the desktop app
+        is not required.
+      '';
+
+      webhookUrl = lib.mkOption {
+        type = lib.types.str;
+        default = "https://api2.cursor.sh/automations/webhook/c4ad411e-6704-5ef1-a6f4-ec9824020a9f";
+        description = "Webhook URL msg-grokbot POSTs to.";
+      };
+
+      secretFile = lib.mkOption {
+        type = lib.types.str;
+        default = "\$HOME/.config/grokbot/mustang-webhook-secret";
+        defaultText = lib.literalExpression ''"$HOME/.config/grokbot/mustang-webhook-secret"'';
+        description = ''
+          Bearer-token file, read at runtime. `$HOME` is expanded by the shell
+          when the command runs. `GROKBOT_WEBHOOK_SECRET_FILE` overrides this
+          path. The token is never placed on a command line.
+        '';
+      };
+    };
   };
 
-  config = lib.mkIf cfg.enable {
-    home-manager.users.${env.user}.home.packages = [ cfg.package ];
-  };
+  config = lib.mkMerge [
+    (lib.mkIf cfg.enable {
+      home-manager.users.${env.user}.home.packages = [ cfg.package ];
+    })
+    (lib.mkIf cfg.msgCli.enable {
+      home-manager.users.${env.user}.home.packages = [ msgCli ];
+      # Store only (not global). Orca bots install it with `agent-skills install msg-grokbot`.
+      my.programs.agents.skill-dirs.msg-grokbot = lib.mkIf config.my.programs.agents.enable ./agents/msg-grokbot;
+    })
+  ];
 }
