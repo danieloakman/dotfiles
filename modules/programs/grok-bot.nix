@@ -31,18 +31,34 @@ let
       while [[ $# -gt 0 ]]; do
         case "$1" in
           --to)
+            [[ $# -ge 2 ]] || {
+              echo "missing value for --to" >&2
+              exit 1
+            }
             to="$2"
             shift 2
             ;;
           --subject)
+            [[ $# -ge 2 ]] || {
+              echo "missing value for --subject" >&2
+              exit 1
+            }
             subject="$2"
             shift 2
             ;;
           --priority)
+            [[ $# -ge 2 ]] || {
+              echo "missing value for --priority" >&2
+              exit 1
+            }
             priority="$2"
             shift 2
             ;;
           --from)
+            [[ $# -ge 2 ]] || {
+              echo "missing value for --from" >&2
+              exit 1
+            }
             from="$2"
             shift 2
             ;;
@@ -70,11 +86,32 @@ let
         exit 1
       }
 
+      case "$to" in
+        mustang | ragnar | roque | daniel) ;;
+        *)
+          echo "invalid --to: $to (expected mustang, ragnar, roque, or daniel)" >&2
+          exit 1
+          ;;
+      esac
+
+      case "$priority" in
+        high | normal) ;;
+        *)
+          echo "invalid --priority: $priority (expected high or normal)" >&2
+          exit 1
+          ;;
+      esac
+
       if [[ -n ''${GROKBOT_WEBHOOK_SECRET_FILE:-} ]]; then
         SECRET_FILE="$GROKBOT_WEBHOOK_SECRET_FILE"
       else
         SECRET_FILE="${cfg.msgCli.secretFile}"
       fi
+
+      [[ -r "$SECRET_FILE" ]] || {
+        echo "secret file not readable: $SECRET_FILE" >&2
+        exit 1
+      }
 
       body=$(jq -n \
         --arg from "$from" \
