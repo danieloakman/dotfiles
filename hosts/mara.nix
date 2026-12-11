@@ -107,7 +107,7 @@ in
         immich-go.enable = true;
         media-location = "/run/media/HDD_1/immich";
         gphotos-sync = {
-          enable = true;
+          enable = false;
           albums = [ "Mimsly" ];
           account = config.sops.secrets.personal_email.path;
         };
