@@ -65,6 +65,9 @@ in
           public-url = "https://herdr-gui.dinosaur-crocodile.ts.net";
         };
       };
+      # Webhook CLI for Orca bots (Pax, Victra, …) to message Grok Bot assistants.
+      # Token stays in ~/.config/grokbot/mustang-webhook-secret (or GROKBOT_WEBHOOK_SECRET_FILE).
+      grok-bot.msgCli.enable = true;
       # mobile-dev.enable = false; # Together flake supplies the Android SDK
       mobile-dev.usb.enable = true; # seatless USB ADB (adbusers); SDK stays in project flakes
       # tmux.enable = true;
