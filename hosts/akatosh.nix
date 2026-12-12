@@ -73,7 +73,10 @@ in
         };
       };
       superwhisper.enable = true;
-      games.enable = true;
+      games = {
+        enable = true;
+        sims4.enable = true;
+      };
       desktop-pkgs.enable = true;
       comma.enable = true;
       ms-apps.enable = true;
