@@ -46,7 +46,14 @@ in
         # bottles # Run windows games on linux
         retroarch-free # Emulator manager including many cores already installed
       ] ++ lib.optionals cfg.windowsCompat.enable [
-        lutris # EA app installer script (ea-app-standard) for The Sims 4
+        # Wrapped (not sessionVariables) so desktop launchers get it too.
+        # Skips lutris.net's "client no longer supported" banner when nixpkgs lags.
+        (symlinkJoin {
+          name = "lutris-wrapped";
+          paths = [ lutris ];
+          nativeBuildInputs = [ makeWrapper ];
+          postBuild = "wrapProgram $out/bin/lutris --set LUTRIS_NO_CLIENT_VERSION_CHECK 1";
+        })
         winetricks # The EA app script needs it for corefonts/physx/win10
       ];
 
