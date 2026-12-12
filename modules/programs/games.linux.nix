@@ -6,14 +6,19 @@ in
 {
   options.my.programs.games = {
     enable = lib.mkEnableOption "Enable and include Steam, retroarch, and other game related programs and things.";
-    sims4.enable = lib.mkEnableOption "Lutris, winetricks, Proton-GE and protontricks for running The Sims 4 via the EA app.";
+    windowsCompat.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = cfg.enable;
+      defaultText = lib.literalExpression "config.my.programs.games.enable";
+      description = "Lutris, winetricks, Proton-GE and steam protontricks for non-Steam Windows games (e.g. The Sims 4 via the EA app).";
+    };
   };
 
   config = lib.mkMerge [
     {
       assertions = [{
-        assertion = !cfg.sims4.enable || cfg.enable;
-        message = "my.programs.games.sims4.enable requires my.programs.games.enable.";
+        assertion = !cfg.windowsCompat.enable || cfg.enable;
+        message = "my.programs.games.windowsCompat.enable requires my.programs.games.enable.";
       }];
     }
 
@@ -26,9 +31,9 @@ in
           remotePlay.openFirewall = true;
           localNetworkGameTransfers.openFirewall = true;
           gamescopeSession.enable = true;
-          extraCompatPackages = lib.optionals cfg.sims4.enable [ pkgs.proton-ge-bin ];
+          extraCompatPackages = lib.optionals cfg.windowsCompat.enable [ pkgs.proton-ge-bin ];
           # Wired to extraCompatPackages so it sees GE-Proton.
-          protontricks.enable = cfg.sims4.enable;
+          protontricks.enable = cfg.windowsCompat.enable;
         };
 
         # Sets up a set of optimisations for when playing games.
@@ -40,7 +45,7 @@ in
         # heroic # Heroic games launcher
         # bottles # Run windows games on linux
         retroarch-free # Emulator manager including many cores already installed
-      ] ++ lib.optionals cfg.sims4.enable [
+      ] ++ lib.optionals cfg.windowsCompat.enable [
         lutris # EA app installer script (ea-app-standard) for The Sims 4
         winetricks # The EA app script needs it for corefonts/physx/win10
       ];
