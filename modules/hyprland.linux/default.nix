@@ -250,6 +250,7 @@ in
               (hl.bind (hl.key "V") hl.floatToggle)
               (hl.bind (hl.key "F10") (hl.exec (lib.getExe gamemodeScript)))
               (hl.bind (hl.key "F9") (hl.exec (lib.getExe screenSaveScript)))
+              (hl.bind (hl.key "RETURN") (hl.exec "server-mode off -y")) # wake from server-mode
               (hl.bind (hl.key "T") (lib.generators.mkLuaInline "hl.dsp.exec_cmd(files)"))
               (hl.bind (hl.key "P") (hl.exec "hyprpicker -a"))
               (hl.bind (hl.key "B") (lib.generators.mkLuaInline "hl.dsp.exec_cmd(browser)"))
