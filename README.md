@@ -10,7 +10,7 @@ Single unified flake for NixOS and nix-darwin (no separate `linux/` or `darwin/`
 
 - `flake.nix` — flake entry point; `nixosConfigurations` and `darwinConfigurations` live here.
 - `hosts/` — per-machine host modules (`akatosh`, `azura`, `mara`, `boethiah`, …).
-- `modules/` — shared Nix modules; platform-specific files use `.linux.nix` or `.darwin.nix` suffixes.
+- `modules/` — shared Nix modules, auto-imported recursively via `import-tree` (no import lists; just add a file). Platform-specific files or dirs use `.linux` or `.darwin` in the name (the other platform skips them).
 - `files/` — assets and plain files managed via home-manager (e.g. `files/home/.ssh/config`, wallpapers under `files/assets/`).
 - `secrets/` — sops-encrypted secrets.
 
