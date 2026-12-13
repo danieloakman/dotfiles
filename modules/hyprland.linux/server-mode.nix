@@ -1,16 +1,15 @@
 # `server-mode`: turn a Hyprland desktop host into a headless-ish compute box (displays off, no idle suspend,
-# desktop daemons stopped). Run over ssh, e.g. `ssh akatosh server-mode -y`.
+# desktop daemons stopped). Run over ssh, e.g. `ssh akatosh server-mode on`.
 { pkgs, lib, config, env, ... }:
 let
   serverMode = pkgs.writeShellScriptBin "server-mode" ''
     export PATH=${lib.makeBinPath (with pkgs; [ coreutils gnugrep procps systemd hyprland power-profiles-daemon util-linux ])}:$PATH
-    usage() { echo "usage: server-mode [on|off|status] [-y]"; exit "''${1:-2}"; }
+    usage() { echo "usage: server-mode [on|off|toggle|status]"; exit "''${1:-2}"; }
 
-    action=on; yes=0
+    action=toggle
     for a in "$@"; do
       case "$a" in
-        on|off|status) action=$a ;;
-        -y|--yes) yes=1 ;;
+        on|off|toggle|status) action=$a ;;
         -h|--help) usage 0 ;;
         *) usage ;;
       esac
@@ -35,12 +34,7 @@ let
       hypr dispatch "hl.dsp.dpms({ action = \"$1\" })"
     }
 
-    confirm() {
-      [ "$yes" = 1 ] && return 0
-      [ -t 0 ] || { echo "not a tty; pass -y" >&2; exit 1; }
-      read -r -p "$1 [y/N] " r
-      [ "$r" = y ] || [ "$r" = Y ] || { echo aborted; exit 1; }
-    }
+    [ "$action" = toggle ] && { if [ -f "$state" ]; then action=off; else action=on; fi; }
 
     case "$action" in
       status)
@@ -49,7 +43,6 @@ let
         else echo "server-mode: off"; fi ;;
       on)
         [ -f "$state" ] && { echo "already on"; exit 0; }
-        confirm "Enter server mode (displays off, desktop daemons stopped, no idle suspend)?"
         : > "$state"
         # Start the inhibitor first so nothing can idle-suspend while the rest is torn down.
         systemd-run --user --quiet --collect --unit=$unit \
@@ -72,7 +65,6 @@ let
         echo "server mode on" ;;
       off)
         [ -f "$state" ] || { echo "already off"; exit 0; }
-        confirm "Leave server mode (displays on, desktop daemons restarted)?"
         systemctl --user stop $unit.service 2>/dev/null
         mouse=$(grep '^mouse ' "$state" | cut -d' ' -f2)
         dpms on "''${mouse:-true}"
