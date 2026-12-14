@@ -204,8 +204,7 @@ in
     bot-skills = lib.mkOption {
       type = lib.types.attrsOf (lib.types.listOf lib.types.str);
       default = {
-        pax = [ "orca-cli" "orchestration" "orca-computer-use" "ask-via-telegram" ];
-        brownfam = [ "ask-via-telegram" ];
+        pax = [ "orca-cli" "orchestration" "orca-computer-use" ];
       };
       description = ''
         Orca bot (dir name under ~/.orca/bots) -> skills copied into
