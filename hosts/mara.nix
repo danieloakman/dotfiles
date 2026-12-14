@@ -142,6 +142,7 @@ in
       };
       pia.enable = true;
       playwright-browser.enable = true;
+      playwright-browser.default-browser = true;
       qbittorrent = {
         enable = true;
         download-dir = "/run/media/HDD_1/Downloads";

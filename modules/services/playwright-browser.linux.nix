@@ -19,7 +19,27 @@ let
     text = ''
       systemctl --user start playwright-xvfb playwright-chrome playwright-x11vnc playwright-novnc
       echo "Open: ${browserUrl}"
-      xdg-open ${lib.escapeShellArg browserUrl} 2>/dev/null || true
+      ${lib.optionalString (!cfg.default-browser) "xdg-open ${lib.escapeShellArg browserUrl} 2>/dev/null || true"}
+    '';
+  };
+  # xdg-open / BROWSER compatible: opens each URL as a new tab in the CDP Chrome.
+  openScript = pkgs.writeShellApplication {
+    name = "playwright-browser-open";
+    runtimeInputs = [ pkgs.curl pkgs.jq ];
+    text = ''
+      endpoint=${lib.escapeShellArg cdpEndpoint}
+      if [ "$#" -eq 0 ]; then
+        echo "usage: playwright-browser-open <url>..." >&2
+        exit 2
+      fi
+      for url in "$@"; do
+        # Chrome 111+ requires PUT for /json/new.
+        if ! curl -fsS -o /dev/null -X PUT "$endpoint/json/new?$(jq -rn --arg u "$url" '$u|@uri')"; then
+          echo "playwright-browser-open: cannot reach Chrome CDP at $endpoint (is playwright-chrome running?)" >&2
+          echo "  systemctl --user status playwright-chrome playwright-xvfb" >&2
+          exit 1
+        fi
+      done
     '';
   };
   # Chrome's window frame and toolbar sit outside --window-size; with no window manager,
@@ -61,6 +81,7 @@ in
       default = "dinosaur-crocodile.ts.net";
       description = "MagicDNS suffix of the tailnet.";
     };
+    default-browser = lib.mkEnableOption "making this Chrome the default browser (xdg-open, BROWSER, http/https/html handlers) via its CDP endpoint";
     tailscale-service = lib.mkOption {
       type = lib.types.str;
       default = "browser";
@@ -76,6 +97,8 @@ in
     # wrapper-level so shells, systemd and Telegram/Orca agents all get it.
     my.programs.playwright-cli.cdpEndpoint = lib.mkIf config.my.programs.playwright-cli.enable cdpEndpoint;
 
+    environment.sessionVariables.BROWSER = lib.mkIf cfg.default-browser (lib.getExe openScript);
+
     # Tailnet-only HTTPS in front of localhost noVNC. Never Funnel.
     services.tailscale.serve.services.${cfg.tailscale-service} = {
       endpoints."tcp:443" = "http://127.0.0.1:${toString cfg.novnc-port}";
@@ -89,7 +112,20 @@ in
     };
 
     home-manager.users.${env.user} = { lib, ... }: {
-      home.packages = [ loginScript ];
+      home.packages = [ loginScript ] ++ lib.optional cfg.default-browser openScript;
+
+      xdg.desktopEntries.playwright-browser-open = lib.mkIf cfg.default-browser {
+        name = "Playwright Chrome (noVNC)";
+        exec = "${lib.getExe openScript} %U";
+        noDisplay = true;
+        mimeType = [ "text/html" "x-scheme-handler/http" "x-scheme-handler/https" ];
+      };
+      xdg.mimeApps = lib.mkIf cfg.default-browser {
+        enable = true;
+        defaultApplications = lib.genAttrs
+          [ "text/html" "x-scheme-handler/http" "x-scheme-handler/https" ]
+          (_: "playwright-browser-open.desktop");
+      };
 
       # Profile holds session cookies: 0700, under ~/.local/state (not in Syncthing's ~/sync).
       home.activation.playwrightBrowserProfile = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
