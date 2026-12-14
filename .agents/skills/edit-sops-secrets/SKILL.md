@@ -85,7 +85,7 @@ Do **not** `sops decrypt --in-place` on the tracked file and commit plaintext.
 1. `set` / `set-stdin` / `set-file` the key in `secrets/secrets.yaml`
 2. Add the name to the `secrets` list in `modules/services/secrets.linux.nix`
 3. Reference `config.sops.secrets.<name>.path` from Nix modules
-4. Verify (below) then `just check-host`
+4. Verify (below); run `just check-host` only if the change is larger than the secret entry itself
 
 ## Verify (required after every secrets change)
 

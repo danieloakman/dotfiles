@@ -9,8 +9,10 @@
 
 ## Checks
 
-- Host-only / current-machine changes: `just check-host`
-- Broader flake / multi-host changes: `just check`
+CI evaluates every host, so local checks are optional for small changes. Run them only for larger changes (multi-file, shared modules, flake inputs, or multi-host):
+
+- Single-host changes: `just check-host`
+- Flake-wide / multi-host changes: `just check`
 
 `just check-host` only evaluates the Nix config. It does **not** prove a service works at runtime.
 
