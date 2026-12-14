@@ -9,7 +9,7 @@
 
 ## Checks
 
-CI evaluates every host, so local checks are optional for small changes. Run them only for larger changes (multi-file, shared modules, flake inputs, or multi-host):
+CI evaluates every host. Run these locally before committing or opening a PR only for larger changes (multi-file, shared modules, flake inputs, or multi-host). Small changes rely on CI:
 
 - Single-host changes: `just check-host`
 - Flake-wide / multi-host changes: `just check`
