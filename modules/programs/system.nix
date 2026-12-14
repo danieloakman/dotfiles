@@ -55,9 +55,9 @@ in
         (pkgs.writeShellScriptBin "wake-akatosh" ''
           ${lib.getExe pkgs.wakeonlan} 4c:ed:fb:96:ee:3d
         '')
-        (pkgs.writeShellScriptBin "wake-mara" ''
-          ${lib.getExe pkgs.wakeonlan} f8:b4:6a:b3:02:ce
-        '')
+        # (pkgs.writeShellScriptBin "wake-mara" ''
+        #   ${lib.getExe pkgs.wakeonlan} f8:b4:6a:b3:02:ce
+        # '')
 
         # Nix specific
         nil
