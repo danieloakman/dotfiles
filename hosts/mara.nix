@@ -141,8 +141,10 @@ in
         triage.enable = true;
       };
       pia.enable = true;
-      playwright-browser.enable = true;
-      playwright-browser.default-browser = true;
+      playwright-browser = {
+        enable = true;
+        default-browser = true;
+      };
       qbittorrent = {
         enable = true;
         download-dir = "/run/media/HDD_1/Downloads";
