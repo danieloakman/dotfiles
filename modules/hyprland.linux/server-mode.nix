@@ -91,6 +91,13 @@ in
 {
   config = lib.mkIf config.my.desktop.hyprland.enable {
     environment.systemPackages = [ serverMode ];
+    home-manager.users.${env.user}.xdg.desktopEntries.server-mode = {
+      name = "Server Mode";
+      comment = "Toggle server mode (displays off, no idle suspend)";
+      exec = "server-mode toggle";
+      categories = [ "System" ];
+      icon = "preferences-system-power";
+    };
     # Lets the user's transient (non-session) systemd unit hold a sleep/lid inhibitor; polkit denies it by default.
     security.polkit.extraConfig = ''
       polkit.addRule(function(action, subject) {
