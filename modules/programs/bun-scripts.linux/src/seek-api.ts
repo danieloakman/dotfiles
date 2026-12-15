@@ -70,7 +70,7 @@ Options
 
 Examples
   $ seek-api detail 93933486
-  $ seek-api detail https://www.seek.com.au/job/93933486
+  $ seek-api detail https://au.seek.com/job/93933486
 		`.trimStart(),
 		{
 			importMeta: import.meta,
