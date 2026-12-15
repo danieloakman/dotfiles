@@ -40,7 +40,7 @@ in
         git = ''
           ## Git
           - Git commits: group into logical changesets. First line under 72 chars, present tense ("Add feature" not "Added feature"). No prefixes (`feat:`, `fix:`, `chore:`, `[ABC-123]`), no ticket numbers, unless project conventions require them.
-          - Never add AI attribution in commit messages or pull request title/body. No Co-authored-by trailer that names an agent or tool (Cursor, Claude, Copilot, Codex, Gemini, Grok, Anthropic), no generated-with or made-with footer, and no `git commit --trailer` for attribution. Human co-author trailers stay. A global commit-msg hook strips these on commit, and CI rejects them on pull requests.
+          - Never add AI attribution in commit messages or pull request title/body. No Co-authored-by trailer that names an agent or tool (Cursor, Claude, Copilot, Codex, Gemini, Grok, Anthropic, OpenCode), no generated-with or made-with footer, and no `git commit --trailer` for attribution. Human co-author trailers stay. A global commit-msg hook strips these on commit, and CI rejects them on pull requests.
           - Git stash: always prefix the stash message with the current branch name (e.g. `git stash push -m "<branch>: …"`). When listing, applying, popping, or dropping stashes, only touch entries whose message starts with the current branch name — never other agents' stashes.
         '';
         prefer-lists = ''
