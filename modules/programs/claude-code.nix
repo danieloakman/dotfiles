@@ -34,6 +34,19 @@ in
         env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
         # Experimental Code Mode (needs claude-code >= 2.1.323).
         env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE = "1";
+        # https://code.claude.com/docs/en/settings-reference — "Git and attribution".
+        # `attribution` replaced includeCoAuthoredBy in v2.0.62. Empty commit and
+        # pr hide the Co-Authored-By trailer and the generated-with PR line;
+        # sessionUrl false drops the Claude-Session link. Not `attribution = false`:
+        # before v2.1.281 that value is rejected and Claude Code skips this entire
+        # managed-settings file. Managed values win over CLAUDE.md instructions.
+        attribution = {
+          commit = "";
+          pr = "";
+          sessionUrl = false;
+        };
+        # Claude Code older than v2.0.62 ignores `attribution` and still reads this.
+        # Current versions ignore it once attribution.commit or attribution.pr is set.
         includeCoAuthoredBy = false;
       };
 

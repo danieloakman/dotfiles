@@ -13,6 +13,10 @@ fmt-check:
 lint:
     nix shell 'nixpkgs#statix' -c statix check .
 
+# Shellcheck plus hook/CI behaviour (needs shellcheck, git, awk on PATH).
+test-git-hooks:
+    bash .github/actions/no-ai-attribution/test.sh
+
 edit-secrets:
     nix shell 'nixpkgs#sops' -c sops '{{ repo }}/secrets/secrets.yaml'
 

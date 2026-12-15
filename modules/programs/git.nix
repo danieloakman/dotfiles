@@ -2,6 +2,72 @@
 { env, pkgs, lib, ... }:
 let
   gh = lib.getExe pkgs.gh;
+
+  # Same script as the reusable PR check (.github/actions/no-ai-attribution).
+  hookSrc = ../../.github/actions/no-ai-attribution/ai-attribution.sh;
+
+  # Client hooks git looks up in core.hooksPath. fsmonitor-watchman is omitted:
+  # installing a stub makes git treat the watchman protocol as broken.
+  hookNames = [
+    "applypatch-msg"
+    "pre-applypatch"
+    "post-applypatch"
+    "pre-commit"
+    "pre-merge-commit"
+    "prepare-commit-msg"
+    "commit-msg"
+    "post-commit"
+    "pre-rebase"
+    "post-checkout"
+    "post-merge"
+    "pre-push"
+    "post-rewrite"
+    "pre-auto-gc"
+    "post-index-change"
+    "sendemail-validate"
+    "push-to-checkout"
+    "reference-transaction"
+  ];
+
+  checkedHook = pkgs.runCommand "git-ai-attribution-hook"
+    {
+      nativeBuildInputs = [ pkgs.shellcheck ];
+    } ''
+    set -euo pipefail
+    shellcheck ${hookSrc}
+    install -m 0555 ${hookSrc} "$out"
+  '';
+
+  hookTools = lib.makeBinPath [
+    pkgs.bash
+    pkgs.coreutils
+    pkgs.gawk
+    pkgs.git
+  ];
+
+  # Real files, not symlinks: dirname "$0" is this directory, which the
+  # script uses to avoid chaining back into itself.
+  wrapper = name: pkgs.writeShellScript "git-hook-${name}" ''
+    set -euo pipefail
+    export GIT_HOOK_NAME=${lib.escapeShellArg name}
+    export PATH=${lib.escapeShellArg hookTools}''${PATH:+:$PATH}
+    hooks_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+    export GIT_GLOBAL_HOOKS_DIR=$hooks_dir
+    exec ${pkgs.bash}/bin/bash ${checkedHook} "$@"
+  '';
+
+  globalHooks = pkgs.runCommand "git-global-hooks" { } (
+    ''
+      set -euo pipefail
+      mkdir -p "$out"
+    ''
+    + lib.concatMapStrings
+      (name: ''
+        cp ${wrapper name} "$out/${name}"
+        chmod 0555 "$out/${name}"
+      '')
+      hookNames
+  );
 in
 {
   home-manager.users.${env.user} = {
@@ -19,6 +85,12 @@ in
           gpgsign = true
         [init]
           defaultBranch = main
+        # Global hooks disable .git/hooks. commit-msg strips AI attribution,
+        # then every hook execs the repo hook in git-common-dir/hooks (where
+        # husky and lefthook shims live) or .husky. A local core.hooksPath
+        # still overrides this; CI covers those commits.
+        [core]
+          hooksPath = ${globalHooks}
         [gpg]
           program = gpg
         [pull]
