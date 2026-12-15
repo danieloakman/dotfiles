@@ -156,25 +156,44 @@ function seekHeaders(extra: HeadersInit = {}): HeadersInit {
 	};
 }
 
-/** Thrown when Cloudflare serves its block page; retrying will not help. */
+export type SeekBlockKind = 'blocked' | 'challenge';
+
+/**
+ * Thrown when Cloudflare answers with a block or challenge page instead of SEEK data.
+ * Not a missing job. `blocked` is a hard block (do not retry); `challenge` is an interstitial
+ * that a real browser may clear, but this client cannot.
+ */
 export class SeekBlockedError extends Error {
 	constructor(
 		readonly status: number,
-		readonly endpoint: string
+		readonly endpoint: string,
+		readonly kind: SeekBlockKind = 'blocked'
 	) {
 		super(
-			`SEEK blocked by Cloudflare (HTTP ${status}) at ${endpoint}: this IP/client is blocked, not an expired job; do not retry`
+			kind === 'blocked'
+				? `SEEK blocked by Cloudflare (HTTP ${status}) at ${endpoint}: this IP/client is blocked, not an expired job; do not retry`
+				: `SEEK Cloudflare challenge (HTTP ${status}) at ${endpoint}: bot check this client cannot pass, not an expired job`
 		);
 		this.name = 'SeekBlockedError';
 	}
 }
 
+const CF_BLOCK_BODY = /you have been blocked|Attention Required|cf-error/i;
+const CF_CHALLENGE_BODY = /Just a moment|challenge-platform/i;
+
+/** Detects Cloudflare pages from body markers or the cf-mitigated header; no server header needed. */
+export function classifySeekBlock(headers: Headers, body: string): SeekBlockKind | null {
+	if (CF_BLOCK_BODY.test(body)) return 'blocked';
+	if (CF_CHALLENGE_BODY.test(body) || headers.get('cf-mitigated')?.toLowerCase() === 'challenge')
+		return 'challenge';
+	return null;
+}
+
 async function assertSeekOk(res: Response, kind: string, endpoint: string, subject = '') {
 	if (res.ok) return;
 	const text = await res.text().catch(() => '');
-	const isCloudflare = (res.headers.get('server') ?? '').toLowerCase().includes('cloudflare');
-	if (isCloudflare && /you have been blocked|Attention Required|cf-error|Just a moment/i.test(text))
-		throw new SeekBlockedError(res.status, endpoint);
+	const block = classifySeekBlock(res.headers, text);
+	if (block) throw new SeekBlockedError(res.status, endpoint, block);
 	throw new Error(
 		`SEEK ${kind} HTTP ${res.status} ${res.statusText} at ${endpoint}${subject ? ` for ${subject}` : ''}`
 	);
