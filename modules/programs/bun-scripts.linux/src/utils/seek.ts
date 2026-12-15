@@ -1,7 +1,8 @@
 import * as cheerio from 'cheerio';
 import { safeParseInt } from '@danoaky/js-utils';
 
-export const SEEK_BASE_URL = 'https://www.seek.com.au';
+/** SEEK moved from www.seek.com.au (308 redirect) to au.seek.com. */
+export const SEEK_BASE_URL = 'https://au.seek.com';
 export const SEEK_GRAPHQL_URL = `${SEEK_BASE_URL}/graphql`;
 export const SEEK_SEARCH_API_URL = `${SEEK_BASE_URL}/api/jobsearch/v5/search`;
 
@@ -155,6 +156,30 @@ function seekHeaders(extra: HeadersInit = {}): HeadersInit {
 	};
 }
 
+/** Thrown when Cloudflare serves its block page; retrying will not help. */
+export class SeekBlockedError extends Error {
+	constructor(
+		readonly status: number,
+		readonly endpoint: string
+	) {
+		super(
+			`SEEK blocked by Cloudflare (HTTP ${status}) at ${endpoint}: this IP/client is blocked, not an expired job; do not retry`
+		);
+		this.name = 'SeekBlockedError';
+	}
+}
+
+async function assertSeekOk(res: Response, kind: string, endpoint: string, subject = '') {
+	if (res.ok) return;
+	const text = await res.text().catch(() => '');
+	const isCloudflare = (res.headers.get('server') ?? '').toLowerCase().includes('cloudflare');
+	if (isCloudflare && /you have been blocked|Attention Required|cf-error|Just a moment/i.test(text))
+		throw new SeekBlockedError(res.status, endpoint);
+	throw new Error(
+		`SEEK ${kind} HTTP ${res.status} ${res.statusText} at ${endpoint}${subject ? ` for ${subject}` : ''}`
+	);
+}
+
 function htmlToText(html: string): string {
 	if (!html) return '';
 	const $ = cheerio.load(html.replace(/&nbsp;/gi, ' '));
@@ -232,7 +257,7 @@ export async function searchSeekJobs(params: SeekSearchParams): Promise<SeekSear
 	if (params.subclassification) url.searchParams.set('subclassification', params.subclassification);
 
 	const res = await fetch(url, { headers: seekHeaders() });
-	if (!res.ok) throw new Error(`SEEK search HTTP ${res.status}: ${url}`);
+	await assertSeekOk(res, 'search', url.toString());
 
 	const body = (await res.json()) as {
 		totalCount?: number;
@@ -287,7 +312,7 @@ export async function fetchSeekJobDetail(jobId: number | string): Promise<SeekJo
 			query: JOB_DETAILS_QUERY
 		})
 	});
-	if (!res.ok) throw new Error(`SEEK GraphQL HTTP ${res.status} for job ${id}`);
+	await assertSeekOk(res, 'GraphQL', SEEK_GRAPHQL_URL, `job ${id}`);
 
 	const body = (await res.json()) as {
 		errors?: Array<{ message: string }>;
