@@ -17,6 +17,8 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@main
       - name: Format and lint
         run: nix shell nixpkgs#just nixpkgs#nixpkgs-fmt nixpkgs#statix -c just fmt-check lint
+      - name: Attribution hook tests
+        run: nix shell nixpkgs#shellcheck nixpkgs#gawk -c bash .github/actions/no-ai-attribution/test.sh
 
   nix-linux:
     name: nix-linux (${{ matrix.host }})

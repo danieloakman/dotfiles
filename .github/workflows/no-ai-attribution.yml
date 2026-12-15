@@ -1,0 +1,37 @@
+name: No AI attribution
+
+# Reusable. Other repos (grid-preview, together, collie) call it from a
+# pull_request workflow:
+#
+#   jobs:
+#     no-ai-attribution:
+#       uses: danieloakman/dotfiles/.github/workflows/no-ai-attribution.yml@main
+#
+# The job reads the caller event's pull request commits, title, and body.
+# `$/` loads the checker from this repo at the pinned ref, so callers do not
+# vendor the script. This repo also runs the workflow on its own pull requests.
+
+on:
+  workflow_call:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  no-ai-attribution:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Reject AI attribution
+        uses: $/.github/actions/no-ai-attribution
+        with:
+          base_sha: ${{ github.event.pull_request.base.sha }}
+          head_sha: ${{ github.event.pull_request.head.sha }}
+          pr_title: ${{ github.event.pull_request.title }}
+          pr_body: ${{ github.event.pull_request.body }}
