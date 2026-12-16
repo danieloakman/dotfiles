@@ -25,11 +25,11 @@ let
     else if builtins.isPath gitRule then builtins.readFile gitRule
     else gitRule;
 
-  # Newest xAI chat model in the catalog vendored by the pinned pi-coding-agent
-  # (npm @earendil-works/pi-ai 1.5.2, dist/providers/data/xai.json):
-  # grok-4.3, grok-4.5, grok-4.6, grok-4.7. Provider id `xai` is the
-  # SuperGrok / X Premium subscription (loginLabel in packages/ai).
-  defaultModel = "grok-4.7";
+  # `auto` is the X Premium / SuperGrok router. A named catalog id (grok-4.7 and
+  # the rest) is extra usage. Pi only keeps a saved default when getModel finds
+  # it; `auto` is not in the vendored xAI catalog, so activation registers it
+  # on provider `xai`. Pi then copies that provider's api and baseUrl.
+  defaultModel = "auto";
 in
 {
   options.my.programs.pi = {
@@ -58,8 +58,10 @@ in
       default = defaultModel;
       description = ''
         `defaultModel` in `~/.pi/agent/settings.json`.
-        Must be a model id from the xAI catalog shipped with `package`.
-        The pinned `pi-coding-agent` catalog lists grok-4.3, grok-4.5, grok-4.6, and grok-4.7.
+        `auto` stays on included X Premium / SuperGrok usage. Named catalog
+        ids (grok-4.3, grok-4.5, grok-4.6, grok-4.7) are extra usage.
+        When this is `auto`, activation also registers that id in
+        `~/.pi/agent/models.json` so Pi does not fall back to grok-4.7.
       '';
     };
   };
@@ -103,6 +105,29 @@ in
           else
             $DRY_RUN_CMD ${lib.getExe pkgs.jq} -n --arg provider "$provider" --arg model "$model" \
               '{ defaultProvider: $provider, defaultModel: $model }' > "$cfgPath"
+          fi
+
+          # Register `auto` without dropping other models.json entries. Pi reads
+          # this file and does not write it; keep it a real file so it stays editable.
+          if [ "$model" = auto ]; then
+            modelsPath=${env.home}/.pi/agent/models.json
+            if [ -L "$modelsPath" ]; then
+              $DRY_RUN_CMD rm -f "$modelsPath"
+            fi
+            tmp=$($DRY_RUN_CMD mktemp)
+            if [ -f "$modelsPath" ]; then
+              ${lib.getExe pkgs.jq} \
+                '.providers //= {}
+                 | .providers.xai //= {}
+                 | .providers.xai.models = (
+                     ((.providers.xai.models // []) | map(select(.id != "auto")))
+                     + [{id: "auto", name: "Auto"}]
+                   )' "$modelsPath" > "$tmp"
+            else
+              ${lib.getExe pkgs.jq} -n \
+                '{providers: {xai: {models: [{id: "auto", name: "Auto"}]}}}' > "$tmp"
+            fi
+            $DRY_RUN_CMD mv "$tmp" "$modelsPath"
           fi
         '';
       };
