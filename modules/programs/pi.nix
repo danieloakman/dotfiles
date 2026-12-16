@@ -24,12 +24,6 @@ let
     if gitRule == null then null
     else if builtins.isPath gitRule then builtins.readFile gitRule
     else gitRule;
-
-  # `auto` is the X Premium / SuperGrok router. A named catalog id (grok-4.7 and
-  # the rest) is extra usage. Pi only keeps a saved default when getModel finds
-  # it; `auto` is not in the vendored xAI catalog, so activation registers it
-  # on provider `xai`. Pi then copies that provider's api and baseUrl.
-  defaultModel = "auto";
 in
 {
   options.my.programs.pi = {
@@ -55,13 +49,11 @@ in
 
     defaultModel = lib.mkOption {
       type = lib.types.str;
-      default = defaultModel;
+      default = "grok-4.7";
       description = ''
         `defaultModel` in `~/.pi/agent/settings.json`.
-        `auto` stays on included X Premium / SuperGrok usage. Named catalog
-        ids (grok-4.3, grok-4.5, grok-4.6, grok-4.7) are extra usage.
-        When this is `auto`, activation also registers that id in
-        `~/.pi/agent/models.json` so Pi does not fall back to grok-4.7.
+        Pi's built-in xAI catalog includes grok-4.3, grok-4.5, grok-4.6, and grok-4.7.
+        `grok-4.7` is in the X Premium included usage pool.
       '';
     };
   };
@@ -107,26 +99,21 @@ in
               '{ defaultProvider: $provider, defaultModel: $model }' > "$cfgPath"
           fi
 
-          # Register `auto` without dropping other models.json entries. Pi reads
-          # this file and does not write it; keep it a real file so it stays editable.
-          if [ "$model" = auto ]; then
-            modelsPath=${env.home}/.pi/agent/models.json
-            if [ -L "$modelsPath" ]; then
-              $DRY_RUN_CMD rm -f "$modelsPath"
-            fi
+          # Drop a stale xAI `auto` model from an earlier activation. `auto` is not
+          # an xAI API model. Edit only a writable regular file, and only when that
+          # entry is present. An empty `models` list makes Pi reject the provider,
+          # so remove that key and any provider object left empty.
+          modelsPath=${env.home}/.pi/agent/models.json
+          if [ -f "$modelsPath" ] && [ ! -L "$modelsPath" ] && [ -w "$modelsPath" ] \
+            && ${lib.getExe pkgs.jq} -e '(.providers.xai.models // []) | any(.id == "auto")' \
+              "$modelsPath" >/dev/null 2>&1; then
             tmp=$($DRY_RUN_CMD mktemp)
-            if [ -f "$modelsPath" ]; then
-              ${lib.getExe pkgs.jq} \
-                '.providers //= {}
-                 | .providers.xai //= {}
-                 | .providers.xai.models = (
-                     ((.providers.xai.models // []) | map(select(.id != "auto")))
-                     + [{id: "auto", name: "Auto"}]
-                   )' "$modelsPath" > "$tmp"
-            else
-              ${lib.getExe pkgs.jq} -n \
-                '{providers: {xai: {models: [{id: "auto", name: "Auto"}]}}}' > "$tmp"
-            fi
+            ${lib.getExe pkgs.jq} '
+              .providers.xai.models |= map(select(.id != "auto"))
+              | if (.providers.xai.models | length) == 0 then del(.providers.xai.models) else . end
+              | if (.providers.xai | length) == 0 then del(.providers.xai) else . end
+              | if (.providers | length) == 0 then del(.providers) else . end
+            ' "$modelsPath" > "$tmp"
             $DRY_RUN_CMD mv "$tmp" "$modelsPath"
           fi
         '';
