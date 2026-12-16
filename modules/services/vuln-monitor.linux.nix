@@ -309,8 +309,13 @@ let
             url=$("$GH" issue list --repo "$ISSUE_REPO" --state all \
               --search "vuln-monitor-alert:$id in:body" --json url --jq '.[0].url // empty' 2>/dev/null || true)
             if [ -z "$url" ]; then
-              url=$(issue_body "$file" | "$GH" issue create --repo "$ISSUE_REPO" \
-                --title "$(issue_title "$file")" --body-file -)
+              # Prefer needs-triage; a missing label must not drop the alert issue.
+              if ! url=$(issue_body "$file" | "$GH" issue create --repo "$ISSUE_REPO" \
+                --title "$(issue_title "$file")" --body-file - --label needs-triage); then
+                log "alert $id: labeled create failed; creating without needs-triage"
+                url=$(issue_body "$file" | "$GH" issue create --repo "$ISSUE_REPO" \
+                  --title "$(issue_title "$file")" --body-file -)
+              fi
             fi
             jq -c --arg u "$url" --arg at "$(now)" '. + {state: "issue", issue_url: $u, done_at: $at}' "$file" >"$file.tmp"
             mv "$file.tmp" "$file"

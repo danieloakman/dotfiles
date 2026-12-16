@@ -153,6 +153,12 @@ When several items arrive together: pick the **strictest** overall verdict
 - `easy_fix`: `pr_url` must be a real HTTPS PR URL.
 - `needs_review`: `pr_url` null; `summary` must say what a human should check.
 
+## GitHub issues from alerts
+
+Issues filed by **Create GH Issue** start with the `needs-triage` label. Write
+the triage plan in the issue **body**. Remove `needs-triage` once that plan is
+complete.
+
 ## Guardrails
 
 - Commit and push only inside `$VULN_WORKTREE`.

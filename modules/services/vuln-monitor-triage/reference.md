@@ -57,7 +57,10 @@ Known false-positive classes (listed for judgement):
 ## Alerts and buttons
 
 Every Telegram alert has **Create GH Issue** and **Ignore**, one pair per alert
-batch (applies to every item in the alert). Ignore adds `pname:CVE` keys to
+batch (applies to every item in the alert). Create GH Issue files into the
+configured repo with label `needs-triage` (unlabeled if that label is missing).
+Write the triage plan in the issue body; remove `needs-triage` once the plan is
+complete. Ignore adds `pname:CVE` keys to
 `~/.local/share/vuln-monitor/ignored.json`, which the scan filters out. Triage
 auto-ignores (prefilter or `not_affected` items) land in the same file with
 their reason.
