@@ -14,6 +14,7 @@ in
           dev-pkgs.enable = lib.mkDefault true;
           js-package-security.enable = lib.mkDefault true;
           claude-code.enable = lib.mkDefault true;
+          pi.enable = lib.mkDefault true;
           cursor.enable = lib.mkDefault true;
           gws.enable = lib.mkDefault true;
           goplaces.enable = lib.mkDefault true;
