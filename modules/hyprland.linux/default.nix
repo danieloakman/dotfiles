@@ -146,6 +146,7 @@ in
           YouTube.url = "https://www.youtube.com";
           Twitch.url = "https://www.twitch.tv";
           Reddit.url = "https://www.reddit.com";
+          X.url = "https://x.com";
           "Instagram Chats".url = "https://www.instagram.com/direct/inbox/";
           "Claude AI".url = "https://claude.ai/chat";
           "Gemini AI".url = "https://gemini.google.com";
