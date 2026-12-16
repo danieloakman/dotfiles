@@ -264,7 +264,14 @@ in
 
       (env.selectPlatform {
         linux = {
-          home-manager.users.${env.user}.home.packages = [ cfg.package ];
+          home-manager.users.${env.user} = {
+            home.packages = [ cfg.package ];
+            # Daily user tmpfiles clean: drop Pax report files older than 30d.
+            # tmpfiles.d(5): d creates/adjusts the dir and ages contents by mtime.
+            systemd.user.tmpfiles.rules = [
+              "d %h/.orca/bots/pax/reports 0700 - - 30d"
+            ];
+          };
 
           # Expose gi+Atspi on /run/current-system/sw/bin/python3 (what Orca
           # resolves). Also enable the a11y bus — when disabled, NixOS sets
