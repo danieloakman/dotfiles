@@ -7,13 +7,24 @@ let
     pass-checkup
     pass-audit
   ]);
+  # `pass` on PATH defaults to the right store so agents need not guess.
+  # --set-default keeps a caller-set PASSWORD_STORE_DIR (`${VAR:-default}`) winning.
+  passDefaults = passPkg: pkgs.symlinkJoin {
+    name = "pass-with-defaults";
+    paths = [ (passWithExts passPkg) ];
+    nativeBuildInputs = [ pkgs.makeWrapper ];
+    postBuild = ''
+      wrapProgram $out/bin/pass \
+        --set-default PASSWORD_STORE_DIR ${lib.escapeShellArg passwordStorePath}
+    '';
+    inherit (passPkg) meta;
+  };
 in
 {
   config = env.selectPlatform {
     linux = {
       environment.systemPackages = with pkgs; [
-        (passWithExts (if env.isOnWayland then pass-wayland else pass))
-        (if env.isOnWayland then pass-wayland else pass)
+        (passDefaults (if env.isOnWayland then pass-wayland else pass))
       ];
 
       # Enables the `browserpass` extension for chromium, firefox, google-chrome, vivaldi browsers.
