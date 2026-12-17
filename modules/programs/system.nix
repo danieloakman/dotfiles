@@ -210,7 +210,6 @@ in
             # ffmpeg
             libsmf
             libGL
-            libz
             libzip
             libgcc
             zlib
