@@ -18,9 +18,9 @@ CI evaluates every host. Run these locally before committing or opening a PR onl
 
 ## Proof of Done
 
-A PR must show the following before review starts. Reviewers tick each line; implementers confirm each before opening the PR.
+A PR must show the following before review starts. Reviewers tick each line.
 
-- CI green: all required checks in the `CI` and `No AI attribution` workflows pass. Local commands are in [Checks](#checks).
+- CI green: all checks in the `CI` and `No AI attribution` workflows pass.
 - Nix/host changes: the PR states which host(s) were evaluated or built. Do not build hosts the change does not touch unless asked.
 - Changes that need a rebuild (see [After a NixOS rebuild](#after-a-nixos-rebuild)) are labelled `human review needed`. Do not run `just switch`, `just boot`, `just test`, or `nixos-rebuild` yourself.
 
