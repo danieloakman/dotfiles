@@ -122,8 +122,8 @@ in
         };
         # Optimise automaticaly see: https://nixos.wiki/wiki/Storage_optimization#Automatic
         optimise.automatic = true;
-        # Run garbage collection automatically
-        # Disable to not conflict with `programs.nh.clean`
+        # Garbage collection is `programs.nh.clean` (weekly, modules/programs/nh.nix).
+        # Leave nix.gc.automatic off — nh warns if both timers are enabled.
         # gc = {
         #   automatic = true;
         #   dates = "weekly";
