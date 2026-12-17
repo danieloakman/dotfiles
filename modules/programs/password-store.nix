@@ -7,7 +7,7 @@ let
     pass-checkup
     pass-audit
   ]);
-  # `pass` on PATH defaults to the right store/extensions so agents need not guess.
+  # `pass` on PATH defaults to the right store so agents need not guess.
   # --set-default keeps a caller-set PASSWORD_STORE_DIR (`${VAR:-default}`) winning.
   passDefaults = passPkg: pkgs.symlinkJoin {
     name = "pass-with-defaults";
@@ -15,8 +15,7 @@ let
     nativeBuildInputs = [ pkgs.makeWrapper ];
     postBuild = ''
       wrapProgram $out/bin/pass \
-        --set-default PASSWORD_STORE_DIR ${lib.escapeShellArg passwordStorePath} \
-        --set-default PASSWORD_STORE_ENABLE_EXTENSIONS true
+        --set-default PASSWORD_STORE_DIR ${lib.escapeShellArg passwordStorePath}
     '';
     inherit (passPkg) meta;
   };

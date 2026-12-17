@@ -8,6 +8,7 @@ import {
 	listEntries,
 	parseEnvSpecs,
 	resolveStore,
+	makeScrubber,
 	scrub,
 	scrubValues,
 	splitArgv,
@@ -79,8 +80,44 @@ describe('scrub', () => {
 		expect(scrub('nothing', [''])).toBe('nothing');
 	});
 	it('includes each line of multi-line secrets', () => {
-		expect(scrubValues('pw\nuser: bob')).toContain('pw');
-		expect(scrub('pw user: bob', scrubValues('pw\nuser: bob'))).toBe('*** ***');
+		expect(scrubValues('pw\nuser: bob')).toContain('user: bob');
+		expect(scrub('pw user: bob', scrubValues('pw\nuser: bob'))).toBe('pw ***');
+	});
+});
+
+describe('short secrets and lines', () => {
+	it('skips values under the minimum length', () => {
+		const errs: string[] = [];
+		const orig = console.error;
+		console.error = (m: string) => void errs.push(m);
+		try {
+			expect(scrubValues('8')).toEqual([]);
+			expect(errs.length).toBe(1);
+			expect(scrub('build 2024 ok, port 8080', scrubValues('8'))).toBe('build 2024 ok, port 8080');
+			expect(scrub('count=11 1', scrubValues('1'))).toBe('count=11 1');
+		} finally {
+			console.error = orig;
+		}
+	});
+	it('multi-line: only long enough lines are scrubbed', () => {
+		const vals = scrubValues('hunter22\nid: 7\nbob');
+		expect(vals).toContain('hunter22');
+		expect(vals).toContain('id: 7');
+		expect(vals).not.toContain('bob');
+		expect(scrub('hi bob, hunter22', vals)).toBe('hi bob, ***');
+	});
+});
+
+describe('makeScrubber', () => {
+	it('masks secrets split across chunks', () => {
+		const s = makeScrubber(['secret-value']);
+		const out = ['xx secret', '-val', 'ue yy', ' tail'].map((c) => s.push(c)).join('') + s.flush();
+		expect(out).toBe('xx *** yy tail');
+	});
+	it('holds back only a short tail', () => {
+		const s = makeScrubber(['abcd']);
+		expect(s.push('hello world')).toBe('hello wo');
+		expect(s.flush()).toBe('rld');
 	});
 });
 
@@ -141,6 +178,17 @@ describe('cli', () => {
 		expect(echo.stderr).toBe('***\n');
 		const len = await run(['env', 'TOK=api/token', '--', 'sh', '-c', 'echo ${#TOK}']);
 		expect(len.stdout.trim()).toBe(String(SECRET.length));
+	});
+	it('env streams output before the child exits', async () => {
+		const r = await run([
+			'env',
+			'TOK=api/token',
+			'--',
+			'sh',
+			'-c',
+			'printf "a%s b\\n" "$TOK"; printf "%s" "$TOK" | head -c 5; printf "%s\\n" "$(echo "$TOK" | cut -c6-)"'
+		]);
+		expect(r.stdout).toBe('a*** b\n***\n');
 	});
 	it('env propagates the exit code', async () => {
 		expect((await run(['env', 'T=api/token', '--', 'sh', '-c', 'exit 3'])).code).toBe(3);

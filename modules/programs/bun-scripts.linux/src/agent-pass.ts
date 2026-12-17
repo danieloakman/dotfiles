@@ -52,9 +52,56 @@ export function scrub(text: string, secrets: string[]): string {
 	return values.reduce((out, s) => out.split(s).join(MASK), text);
 }
 
-/** Values to scrub for a secret: the whole contents and each non-empty line. */
+export const MIN_SCRUB_LEN = 4;
+
+/**
+ * Values to scrub for a secret: the whole contents plus each line, keeping only
+ * those at least MIN_SCRUB_LEN long so short values do not mangle output.
+ */
 export function scrubValues(secret: string): string[] {
-	return [secret, ...secret.split('\n').map((l) => l.trim())];
+	const values = [secret, ...secret.split('\n').map((l) => l.trim())].filter(
+		(v) => v.length >= MIN_SCRUB_LEN
+	);
+	if (values.length === 0)
+		console.error(
+			`agent-pass: secret shorter than ${MIN_SCRUB_LEN} chars is not scrubbed from output`
+		);
+	return [...new Set(values)];
+}
+
+/**
+ * Incremental scrubber: holds back the tail of the buffer that could still be
+ * the start of a secret, so values split across chunks are masked.
+ */
+export function makeScrubber(secrets: string[]) {
+	const hold = Math.max(0, ...secrets.map((s) => s.length)) - 1;
+	let buf = '';
+	return {
+		push(chunk: string): string {
+			buf += chunk;
+			let cut = Math.max(0, buf.length - hold);
+			// Move the cut past any secret occurrence that straddles it.
+			for (let moved = true; moved; ) {
+				moved = false;
+				for (const s of secrets) {
+					for (let i = buf.indexOf(s); i >= 0 && i < cut; i = buf.indexOf(s, i + 1)) {
+						if (i + s.length > cut) {
+							cut = i + s.length;
+							moved = true;
+						}
+					}
+				}
+			}
+			const out = scrub(buf.slice(0, cut), secrets);
+			buf = buf.slice(cut);
+			return out;
+		},
+		flush(): string {
+			const out = scrub(buf, secrets);
+			buf = '';
+			return out;
+		}
+	};
 }
 
 export function listEntries(store: string, prefix = ''): string[] {
@@ -101,14 +148,21 @@ export async function runScrubbed(
 		stdout: 'pipe',
 		stderr: 'pipe'
 	});
-	// Buffered (not streamed) so a secret split across chunks is still caught.
-	const [out, err, code] = await Promise.all([
-		new Response(proc.stdout).text(),
-		new Response(proc.stderr).text(),
+	// Streamed, with a held-back tail per stream so split secrets are still caught.
+	const pipe = async (stream: ReadableStream<Uint8Array>, sink: NodeJS.WriteStream) => {
+		const scrubber = makeScrubber(opts.secrets);
+		const decoder = new TextDecoder();
+		for await (const chunk of stream as unknown as AsyncIterable<Uint8Array>) {
+			const out = scrubber.push(decoder.decode(chunk, { stream: true }));
+			if (out) sink.write(out);
+		}
+		sink.write(scrubber.push(decoder.decode()) + scrubber.flush());
+	};
+	const [, , code] = await Promise.all([
+		pipe(proc.stdout, process.stdout),
+		pipe(proc.stderr, process.stderr),
 		proc.exited
 	]);
-	process.stdout.write(scrub(out, opts.secrets));
-	process.stderr.write(scrub(err, opts.secrets));
 	return code;
 }
 
