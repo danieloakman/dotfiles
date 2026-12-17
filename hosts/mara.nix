@@ -128,6 +128,8 @@ in
         public-base-url = "http://mara:${toString port}";
         jwt-secret-file = config.sops.secrets.postiz_jwt_secret.path;
       };
+      # Weekly dev-cache prune and an hourly alert when / is nearly full.
+      disk-guard.enable = true;
       # Soft-remediate internet/Tailscale failures; reboot up to 3 times then stay up.
       connectivity-watchdog = {
         enable = true;
@@ -277,14 +279,30 @@ in
 
   networking.hostName = "mara";
 
+  # The journal was 1.1G when / filled. 500M still covers a boot and a
+  # failed rebuild. `just gc-hard` can vacuum lower by hand.
+  # extraConfig was removed in this nixpkgs; Journal.SystemMaxUse is the same key.
+  services.journald.settings.Journal.SystemMaxUse = "500M";
+
   # Configure console keymap
   console.keyMap = "us";
 
-  # Small root NVMe + frequent rebuilds: tighter GC than the shared 14d/3 policy.
+  # Small root NVMe (233G, /nix on the same filesystem) + frequent rebuilds.
+  # Tighter generation GC than the shared 14d/3 policy. The timer is
+  # programs.nh.clean (weekly). nix.gc.automatic stays off.
   programs.nh.clean.extraArgs = lib.mkForce "--keep-since 5d --keep 3";
 
   # Prefer akatosh when available; local max-jobs stay auto so solo rebuilds stay fast.
+  # min-free / max-free only delete unreachable store paths during a build.
+  # They do not drop generations (nh clean does that).
+  # 10 GiB floor: start collecting before a rebuild's temps hit ENOSPC.
+  # 30 GiB ceiling: stop once there is a working margin (~13% of this disk)
+  # instead of walking the whole store on every low-space build.
   nix = {
+    settings = {
+      min-free = 10 * 1024 * 1024 * 1024;
+      max-free = 30 * 1024 * 1024 * 1024;
+    };
     distributedBuilds = true;
     buildMachines = [
       {

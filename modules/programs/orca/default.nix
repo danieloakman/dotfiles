@@ -371,6 +371,9 @@ in
                 ];
                 After = [ "network-online.target" ];
                 Wants = [ "network-online.target" ];
+                # Default burst is 5 starts in 10s. Disable it so a full disk
+                # cannot make systemd give up. RestartSec spaces the retries.
+                StartLimitIntervalSec = 0;
               };
               Service = {
                 Type = "simple";
@@ -383,8 +386,12 @@ in
                 ExecStart = lib.escapeShellArgs (
                   [ (lib.getExe serve.package) ] ++ serveArgs
                 );
-                Restart = "on-failure";
-                RestartSec = 5;
+                # on-failure ignores exit 0. The in-process supervisor does that
+                # when it gives up (ENOSPC on mkdtemp), so the unit stayed dead.
+                # always brings it back. systemctl stop / appctl off still stick:
+                # an explicit stop is not a restart.
+                Restart = "always";
+                RestartSec = "3min";
                 TimeoutStopSec = 30;
                 # First start / artifact hydrate can be slow.
                 TimeoutStartSec = 120;

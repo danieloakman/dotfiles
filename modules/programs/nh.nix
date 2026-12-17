@@ -13,6 +13,9 @@ in
         clean = {
           enable = true;
           extraArgs = cleanArgs;
+          # systemd.time(7). Weekly is also the nixpkgs default; set it here so
+          # the schedule is visible. nix.gc.automatic stays off (system.nix).
+          dates = "weekly";
         };
       };
     };
