@@ -16,6 +16,14 @@ CI evaluates every host. Run these locally before committing or opening a PR onl
 
 `just check-host` only evaluates the Nix config. It does **not** prove a service works at runtime.
 
+## Proof of Done
+
+A PR must show the following before review starts. Reviewers tick each line; implementers confirm each before opening the PR.
+
+- CI green: all required checks in the `CI` and `No AI attribution` workflows pass. Local commands are in [Checks](#checks).
+- Nix/host changes: the PR states which host(s) were evaluated or built. Do not build hosts the change does not touch unless asked.
+- Changes that need a rebuild (see [After a NixOS rebuild](#after-a-nixos-rebuild)) are labelled `human review needed`. Do not run `just switch`, `just boot`, `just test`, or `nixos-rebuild` yourself.
+
 ## After a NixOS rebuild
 
 When a change affects systemd units, ports, env vars, `home.file` / agent skills, or service wiring, treat the work as incomplete until it has been verified **after** `just switch` (or equivalent `nh os switch`) on the target host.
