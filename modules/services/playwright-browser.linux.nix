@@ -5,17 +5,9 @@
 #
 # Admin steps (outside this repo):
 # - Tailscale ACL/grant: restrict `svc:<tailscale-service>` to Dan's devices only
-#   (the noVNC session is a logged-in browser and has no VNC password). Extra
-#   instances need their own service, `svc:browser-<name>` by default.
-#
-# Multiple instances: the top-level options below configure the `default` instance
-# (units `playwright-<role>.service`, Xvfb :99, CDP 9222, noVNC 6080). Add more with
-#   instances.work.slot = 1;
-# which gives units `playwright-<role>-work.service`, display :100, CDP 9223,
-# x11vnc 6000, noVNC 6081, profile ~/.local/state/playwright/work and tailnet URL
-# https://browser-work.<tailnet>/vnc.html. Attach playwright-cli with
-#   PLAYWRIGHT_MCP_CDP_ENDPOINT=http://127.0.0.1:9223 playwright-cli ...
-# Displays and ports must be unique across instances (assertions fail evaluation).
+#   (the noVNC session is a logged-in browser and has no VNC password). Each extra
+#   instance needs its own `svc:browser-<name>`.
+# Extra instances: see the `instances` option.
 { config, lib, pkgs, env, ... }:
 let
   cfg = config.my.services.playwright-browser;
@@ -237,11 +229,14 @@ in
     assertions =
       let
         names = lib.attrNames instances;
-        clashes = field: lib.filter (v: lib.count (n: toString instances.${n}.${field} == toString v) names > 1) (map (n: toString instances.${n}.${field}) names);
+        dupes = vals: lib.unique (lib.filter (v: lib.count (x: x == v) vals > 1) vals);
+        clashes = field: dupes (map (n: toString instances.${n}.${field}) names);
         unique = field: label: {
           assertion = clashes field == [ ];
-          message = "my.services.playwright-browser: duplicate ${label} across instances (${lib.concatStringsSep ", " (lib.unique (clashes field))}); give each instance a unique value.";
+          message = "my.services.playwright-browser: duplicate ${label} across instances (${lib.concatStringsSep ", " (clashes field)}); give each instance a unique value.";
         };
+        # CDP, x11vnc and noVNC ports share one namespace on 127.0.0.1.
+        portClashes = dupes (lib.concatMap (n: map (f: toString instances.${n}.${f}) [ "cdp-port" "vnc-port" "novnc-port" ]) names);
       in
       [
         {
@@ -253,9 +248,10 @@ in
           message = "my.services.playwright-browser.instances: names must be lowercase alphanumerics and dashes (used in unit names).";
         }
         (unique "display" "display")
-        (unique "cdp-port" "CDP port")
-        (unique "vnc-port" "x11vnc port")
-        (unique "novnc-port" "noVNC port")
+        {
+          assertion = portClashes == [ ];
+          message = "my.services.playwright-browser: port(s) ${lib.concatStringsSep ", " portClashes} used more than once across the CDP, x11vnc and noVNC ports of all instances (including `default`); give each a unique port.";
+        }
         (unique "profile" "profile")
         (unique "tailscale-service" "Tailscale service")
       ];
@@ -318,7 +314,7 @@ in
       - `PLAYWRIGHT_MCP_CDP_ENDPOINT` points playwright-cli at a long-lived headed Chrome on a virtual display (persistent profile, stays logged in across runs and reboots). Use `playwright-cli` as normal; do not launch your own browser, pass `--isolated`, or delete the profile.
       - Do not log in to a site with credentials you were not given. If a login, captcha or 2FA step needs a human, stop. In an Orca bot, set the item to Needs you (`orca bot item set <n> --status needs-you --comment "<noVNC URL ${browserUrl}, site, step>" --ask "<question>?"`); otherwise report the blocker.
       - If the CDP endpoint is unreachable: `systemctl --user status playwright-chrome playwright-xvfb`.
-      ${lib.concatMapStrings (n: let i = cfg.instances.${n}; in "- Extra browser `${n}` (separate screen and profile): `PLAYWRIGHT_MCP_CDP_ENDPOINT=${cdpEndpointOf i} playwright-cli ...`; noVNC URL ${browserUrlOf i}; units `playwright-chrome-${n}`, `playwright-xvfb-${n}`.\n      ") (lib.attrNames cfg.instances)}
+      ${lib.concatMapStrings (n: let i = cfg.instances.${n}; in "- Extra browser `${n}` (separate screen and profile): `PLAYWRIGHT_MCP_CDP_ENDPOINT=${cdpEndpointOf i} playwright-cli ...`; noVNC URL ${browserUrlOf i}; if unreachable: `systemctl --user status playwright-chrome-${n} playwright-xvfb-${n}`.\n      ") (lib.attrNames cfg.instances)}
     '';
   };
 }
