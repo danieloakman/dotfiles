@@ -48,8 +48,8 @@ in
 
         wayland.windowManager.hyprland.settings.bind = lib.mkMerge [
           (lib.mkIf cfg.brightness.enable [
-            (hl.bindl "XF86MonBrightnessUp" (hl.exec "swayosd-client --brightness 5"))
-            (hl.bindl "XF86MonBrightnessDown" (hl.exec "swayosd-client --brightness -5"))
+            (hl.bindl "XF86MonBrightnessUp" (hl.exec "swayosd-client --brightness raise"))
+            (hl.bindl "XF86MonBrightnessDown" (hl.exec "swayosd-client --brightness lower"))
           ])
           (lib.mkIf cfg.volume.enable [
             (hl.bindl "XF86AudioRaiseVolume" (hl.exec "swayosd-client --output-volume 2"))
