@@ -1,11 +1,13 @@
 ---
-name: agent-pass
+name: pass
+previous-names:
+  - agent-pass
 description: >-
   Use secrets from Daniel's pass store without printing them. Use instead of
   `pass show` whenever a command needs a secret: agent-pass env/stdin/gh-secret/ls/has.
 ---
 
-# agent-pass
+# pass (agent-pass CLI)
 
 Wrapper around `pass` that never prints a secret. **Use `agent-pass` instead of `pass show <entry>`** (and instead of `$(pass ...)` or `pass ... | cmd`) whenever a command needs a secret, so the value stays out of your output and transcript.
 

@@ -66,11 +66,13 @@ in
       skills = {
         # caveman = mattpocockSkills + "/productivity/caveman/SKILL.md"; # not really using this atm
       };
+      # Keeps agent-skills update/diff matching installs made under the old name.
+      skill-previous-names.pass = [ "agent-pass" ];
       skill-dirs = {
         # Full dirs so sibling refs resolve (e.g. writing-for-agents → SKILL-MECHANICS.md).
         # write-a-skill was removed upstream; writing-for-agents is the replacement and
         # a dependency of retro.
-        agent-pass = ./agent-pass;
+        pass = ./pass;
         agent-skills = ./agent-skills;
         grilling = mattpocockSkills + "/productivity/grilling";
         printing = ./printing;
