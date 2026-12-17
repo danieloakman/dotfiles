@@ -108,15 +108,18 @@ let
 
       now="$(date +%s)"
       if [ -f "$stamp" ]; then
-        last="$(cat "$stamp")"
-        if [ $((now - last)) -lt "$debounce" ]; then
+        last="$(tr -d '[:space:]' <"$stamp")"
+        if [[ "$last" =~ ^[0-9]+$ ]] && [ $((now - last)) -lt "$debounce" ]; then
           echo "/ is ''${use}% (threshold ''${threshold}); last alert is within ''${debounce}s"
           exit 0
         fi
       fi
 
       human="$(df -hP / | awk 'NR==2 { printf "%s used of %s, %s free", $3, $2, $4 }')"
-      "$msgbin" --to daniel --from mara --subject "Mara disk" "/ is ''${use}% full (''${human})."
+      if ! "$msgbin" --to daniel --from mara --subject "Mara disk" "/ is ''${use}% full (''${human})."; then
+        echo "msg-grokbot failed" >&2
+        exit 1
+      fi
       printf '%s\n' "$now" >"$stamp"
     '';
   };
