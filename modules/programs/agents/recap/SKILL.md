@@ -63,7 +63,8 @@ Optional: `REPO=/path/to/repo recap-gather` or `recap-gather /path/to/repo`.
 - **Read-only:** no git mutations, no commits, no stash apply/pop, no pushing.
 - **Redact** secrets, tokens, credentials; cite paths/URLs instead of pasting huge diffs.
 - **Omit** empty sources (no Claude sessions → skip Claude).
-- Prefer pointers into existing artifacts (plans, PRs, issues) over re-deriving them.
+- Prefer open PRs/issues, the dirty tree and gather titles over re-deriving history from raw logs.
+- Never spawn subagents whose only job is extracting the last N lines from many transcripts; read the 1–3 picked tails yourself.
 
 ## Save (only on request)
 
