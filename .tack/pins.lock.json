@@ -1,11 +1,40 @@
 {
+  "$declared": {
+    "agent-sandbox": "github:archie-judd/agent-sandbox.nix",
+    "ags-desktop-shell": "github:danieloakman/ags-desktop-shell",
+    "android-nixpkgs": "github:tadfisher/android-nixpkgs",
+    "bun2nix": "github:nix-community/bun2nix",
+    "copyparty": "github:9001/copyparty",
+    "flake-utils": "github:numtide/flake-utils/11707dc2f618dd54ca8739b309ec4fc024de578b",
+    "grok-bot": "github:jordangarrison/grok-bot-flake",
+    "guake": "github:nixos/nixpkgs/5fd8536a9a5932d4ae8de52b7dc08d92041237fc",
+    "gws": "github:googleworkspace/cli",
+    "home-manager": "github:nix-community/home-manager",
+    "hunk": "github:modem-dev/hunk",
+    "import-tree": "github:vic/import-tree",
+    "lazyvim": "github:pfassina/lazyvim-nix",
+    "llama-cpp": "github:nixos/nixpkgs/80d901ec0377e19ac3f7bb8c035201e2e098cc97",
+    "nix-darwin": "github:nix-darwin/nix-darwin/master",
+    "nix-index-database": "github:nix-community/nix-index-database",
+    "nixpkgs": "https://flakehub.com/f/DeterminateSystems/nixpkgs-weekly/0.1.tar.gz",
+    "noctalia": "github:noctalia-dev/noctalia",
+    "noctalia-greeter": "github:noctalia-dev/noctalia-greeter",
+    "openvpn24": "github:nixos/nixpkgs/2d38b664b4400335086a713a0036aafaa002c003",
+    "pia": "github:Fuwn/pia.nix",
+    "sops-nix": "github:Mic92/sops-nix",
+    "stylix": "github:danth/stylix",
+    "systems": "github:nix-systems/default/future-26.11",
+    "telegram-bots": "github:danieloakman/telegram-bots?rev=139a067ebb5e6e73c2449cbb2a18f83f9e42796f",
+    "wrapper-modules": "github:BirdeeHub/nix-wrapper-modules"
+  },
   "agent-sandbox": {
     "type": "github",
     "owner": "archie-judd",
     "repo": "agent-sandbox.nix",
-    "rev": "1afd4ad803c6128f752f93b1660a4b406598e297",
-    "narHash": "sha256-ARvhQhgKmLeW5jGqgEKW4QOxOcusvWaLW/K78xKqvWY=",
-    "lastModified": 1797244438
+    "rev": "b9453cdc1f7f52365410c090e74d682708cfd4ce",
+    "narHash": "sha256-sHzIpCTq4PmfTN0L/c4QQ6vrt99dyE7yFpf+Or4F5O0=",
+    "lastModified": 1797493760,
+    "public": true
   },
   "ags-desktop-shell": {
     "type": "github",
@@ -19,9 +48,10 @@
     "type": "github",
     "owner": "tadfisher",
     "repo": "android-nixpkgs",
-    "rev": "9a473818a59440bea5c4cd6a62780f1097e6ee40",
-    "narHash": "sha256-0s05Mga6JoJulLVZ5TwfXaywaOVgH092wsjLXzu0a74=",
-    "lastModified": 1797412117
+    "rev": "902f9344c91ced07cd75b19235fcc7b09b19b81d",
+    "narHash": "sha256-GDoiEcP1cWvzjqEvQ0sR6/IuxUx3vCdcdML0pYIdG/g=",
+    "lastModified": 1797549803,
+    "public": true
   },
   "bun2nix": {
     "type": "github",
@@ -51,9 +81,10 @@
     "type": "github",
     "owner": "jordangarrison",
     "repo": "grok-bot-flake",
-    "rev": "21173256d40610154ca3d840d7bb16c3e07a1850",
-    "narHash": "sha256-VU3zLuy0rKEs4olA1/cibdRiPSobbmxv9kJvlaMeg9M=",
-    "lastModified": 1797431712
+    "rev": "467f1f01dcd1b934f31c04175df368949220c9a1",
+    "narHash": "sha256-cbsqqhf8SxDx4ZzdyE9vEy1O+bnO6VKwx6YIFHZ1Y0g=",
+    "lastModified": 1797501815,
+    "public": true
   },
   "guake": {
     "type": "github",
@@ -129,19 +160,18 @@
   },
   "nixpkgs": {
     "type": "tarball",
-    "url": "https://api.flakehub.com/f/pinned/DeterminateSystems/nixpkgs-weekly/0.1.1133805%2Brev-c555305170f8bdcc9d420912c04cdf3d6d61d08c/01a27835-f94c-7412-89df-df5aeb574603/source.tar.gz",
-    "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
-    "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
-    "lastModified": 1796087880,
-    "revCount": 1133805
+    "url": "https://api.flakehub.com/f/pinned/DeterminateSystems/nixpkgs-weekly/0.1.1137158+rev-f13cc2263db2091fb4650f8029eb334455cbde33/01a2857a-5761-7d72-8b8e-f185afef7869/source.tar.gz?rev=f13cc2263db2091fb4650f8029eb334455cbde33&revCount=1137158",
+    "narHash": "sha256-MUOpxIfAgUwK21CCfOOVW5fUuVQZp0NF0aIqd5iCPYA=",
+    "lastModified": 1797535719
   },
   "noctalia": {
     "type": "github",
     "owner": "noctalia-dev",
     "repo": "noctalia",
-    "rev": "97360a3adad6ce85fc4e38f2b98ab8a6ed9002a3",
-    "narHash": "sha256-jPON7dJtbS7ojOos8ajZPUFnAB9nDaio79cXK3U8avo=",
-    "lastModified": 1797438021
+    "rev": "0018fbb1cc287f9d1a96d5e678b6e97db536d99b",
+    "narHash": "sha256-fZ+PYHkKYtkPn10XNxlVYh6Zdl2kbsWQeccfJKEp4Ns=",
+    "lastModified": 1797547048,
+    "public": true
   },
   "noctalia-greeter": {
     "type": "github",
