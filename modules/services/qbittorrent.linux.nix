@@ -277,7 +277,7 @@ in
       my.services.appctl.services.qbittorrent = {
         description = "qBittorrent";
         units = [ "container@qbittorrent.service" ];
-        memoryHigh = "1G";
+        memoryHigh = "2G";
         oomScoreAdjust = 350;
       };
 

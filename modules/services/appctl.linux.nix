@@ -313,12 +313,28 @@ let
     )
   );
 
+  # HM-generated units in ~/.config/systemd/user shadow NixOS user units, so
+  # deliver limits as HM drop-ins that the user manager actually reads.
   userServiceDropins = lib.mkMerge (
     lib.concatLists (
       lib.mapAttrsToList
         (
           _name: svc:
-            lib.optionals (svc.scope == "user") (map (unit: unitDropin unit svc) svc.units)
+            lib.optionals (svc.scope == "user" && svc.user != null) (
+              map
+                (
+                  unit:
+                  let
+                    d = unitDropin unit svc;
+                    sc = (d.${unitBase unit} or { }).serviceConfig or { };
+                  in
+                  lib.optionalAttrs (sc != { }) {
+                    ${svc.user}.xdg.configFile."systemd/user/${unit}.d/appctl.conf".text =
+                      "[Service]\n" + lib.concatStrings (lib.mapAttrsToList (k: v: "${k}=${toString v}\n") sc);
+                  }
+                )
+                svc.units
+            )
         )
         cfg.services
     )
@@ -468,7 +484,7 @@ in
       })
     ];
 
-    systemd.user.services = userServiceDropins;
+    home-manager.users = userServiceDropins;
 
     # Prefer killing pressured cgroups in system/user slices (Fedora-like).
     systemd.oomd = {
