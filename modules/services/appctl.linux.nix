@@ -320,21 +320,21 @@ let
       lib.mapAttrsToList
         (
           _name: svc:
-          lib.optionals (svc.scope == "user" && svc.user != null) (
-            map
-              (
-                unit:
-                let
-                  d = unitDropin unit svc;
-                  sc = (d.${unitBase unit} or { }).serviceConfig or { };
-                in
-                lib.optionalAttrs (sc != { }) {
-                  ${svc.user}.xdg.configFile."systemd/user/${unit}.d/appctl.conf".text =
-                    "[Service]\n" + lib.concatStrings (lib.mapAttrsToList (k: v: "${k}=${toString v}\n") sc);
-                }
-              )
-              svc.units
-          )
+            lib.optionals (svc.scope == "user" && svc.user != null) (
+              map
+                (
+                  unit:
+                  let
+                    d = unitDropin unit svc;
+                    sc = (d.${unitBase unit} or { }).serviceConfig or { };
+                  in
+                  lib.optionalAttrs (sc != { }) {
+                    ${svc.user}.xdg.configFile."systemd/user/${unit}.d/appctl.conf".text =
+                      "[Service]\n" + lib.concatStrings (lib.mapAttrsToList (k: v: "${k}=${toString v}\n") sc);
+                  }
+                )
+                svc.units
+            )
         )
         cfg.services
     )
