@@ -7,7 +7,7 @@ description: >-
 
 # agent-pass
 
-Wrapper around `pass` that never prints a secret. Use it instead of `pass show <entry>` so the value stays out of your output and transcript.
+Wrapper around `pass` that never prints a secret. **Use `agent-pass` instead of `pass show <entry>`** (and instead of `$(pass ...)` or `pass ... | cmd`) whenever a command needs a secret, so the value stays out of your output and transcript.
 
 ## Commands
 
@@ -15,7 +15,7 @@ Wrapper around `pass` that never prints a secret. Use it instead of `pass show <
 agent-pass ls [prefix]                              # entry names only
 agent-pass has <entry>                              # exit 0 if exists, prints nothing
 agent-pass env VAR=entry [VAR=entry ...] -- cmd args  # secret in cmd's environment
-agent-pass stdin <entry> -- cmd args                # secret on cmd's stdin
+agent-pass stdin <entry> -- cmd args                # secret + trailing newline on cmd's stdin
 agent-pass gh-secret set <NAME> <entry> [-R owner/repo]  # pipe into `gh secret set`
 ```
 
@@ -30,12 +30,12 @@ There is no `show` and no `--reveal`. Never put a secret in argv.
 
 ## Scrubbing
 
-Child stdout/stderr is buffered and each secret value is replaced with `***`. Best effort only: it misses encoded (base64, URL), partial, transformed or split values. Do not run commands that transform and print a secret (`echo $TOK | base64`). This is a guardrail, not a security boundary.
+Child stdout/stderr is streamed (a short tail is held back to catch split values) and each secret value is replaced with `***`. Values under 4 chars are not scrubbed (warning on stderr), and only lines of 4+ chars of a multi-line secret are. Best effort only: it misses encoded (base64, URL), partial, transformed or split values. Do not run commands that transform and print a secret (`echo $TOK | base64`). This is a guardrail, not a security boundary.
 
 ## Examples
 
 ```bash
-agent-pass env CLOUDFLARE_API_TOKEN=api_keys/personal/cloudflare -- wrangler deploy
-agent-pass stdin api_keys/personal/registry -- docker login -u me --password-stdin ghcr.io
-agent-pass gh-secret set RESEND_API_KEY api_keys/personal/together_resend -R owner/repo
+agent-pass env API_TOKEN=api_keys/example -- some-cli deploy
+agent-pass stdin api_keys/example -- docker login -u me --password-stdin ghcr.io
+agent-pass gh-secret set API_KEY api_keys/example -R owner/repo
 ```
