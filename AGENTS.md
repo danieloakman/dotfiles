@@ -16,7 +16,7 @@ CI evaluates every host. Run these locally before committing or opening a PR onl
 
 `just check-host` only evaluates the Nix config. It does **not** prove a service works at runtime.
 
-## Proof of Done
+## Definition of Done
 
 A PR must show the following before review starts. Reviewers tick each line.
 
