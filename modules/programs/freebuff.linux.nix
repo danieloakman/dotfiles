@@ -12,7 +12,7 @@
 , ...
 }:
 let
-  cfg = config.my.programs.freebuff-desktop;
+  cfg = config.my.programs.freebuff;
 
   pname = "freebuff-desktop";
   version = "0.0.212";
@@ -46,7 +46,7 @@ let
   };
 in
 {
-  options.my.programs.freebuff-desktop.enable = lib.mkEnableOption ''
+  options.my.programs.freebuff.enable = lib.mkEnableOption ''
     Freebuff Desktop (Linux AppImage wrapped with appimageTools)
   '';
 
