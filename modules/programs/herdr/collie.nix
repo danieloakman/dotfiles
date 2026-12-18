@@ -438,6 +438,33 @@ in
         };
     })
 
+    # `herdr plugin install` drops collie.service into ~/.config/systemd/user at
+    # runtime; Home Manager never owned it, so disabling collie leaves it running.
+    (lib.optionalAttrs (env.platform == "linux") (lib.mkIf (!(cfg.enable && collie.enable)) {
+      home-manager.users.${env.user} =
+        { lib, ... }:
+        {
+          home.activation.removeRuntimeCollieUnit = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+            unit_dir="''${XDG_CONFIG_HOME:-${env.home}/.config}/systemd/user"
+            unit="$unit_dir/collie.service"
+            # Skip Nix-managed units (store symlinks); only touch the runtime-created one.
+            if [ -e "$unit" ] || [ -L "$unit" ]; then
+              case "$(readlink -f "$unit")" in
+                /nix/store/*) ;;
+                *)
+                  echo "herdr.collie: removing runtime-created collie.service"
+                  export XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+                  $DRY_RUN_CMD ${pkgs.systemd}/bin/systemctl --user disable --now collie.service || true
+                  $DRY_RUN_CMD rm -f "$unit_dir/default.target.wants/collie.service" "$unit"
+                  $DRY_RUN_CMD ${pkgs.systemd}/bin/systemctl --user daemon-reload || true
+                  $DRY_RUN_CMD ${pkgs.systemd}/bin/systemctl --user reset-failed collie.service || true
+                  ;;
+              esac
+            fi
+          '';
+        };
+    }))
+
     (lib.optionalAttrs (env.platform == "linux") (lib.mkIf (cfg.enable && collie.enable && collieWebPush) {
       sops.templates."herdr-collie.env" = {
         owner = env.user;
