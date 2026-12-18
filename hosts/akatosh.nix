@@ -77,6 +77,7 @@ in
       desktop-pkgs.enable = true;
       comma.enable = true;
       ms-apps.enable = true;
+      freebuff.enable = true;
       # espanso.enable = true;
     };
     services = {
