@@ -17,14 +17,14 @@ let
     meta.description = "Post a message to Daniel's Grok Bot assistants";
     text = ''
       URL=${lib.escapeShellArg cfg.msgCli.webhookUrl}
-      to=mustang
+      to=darrow
       subject=""
       priority=normal
       from="''${ORCA_BOT_NAME:-orca-agent}"
 
       usage() {
         printf '%s\n' \
-          'Usage: msg-grokbot [--to mustang|ragnar|roque|daniel] [--subject S] [--priority high|normal] [--from NAME] MESSAGE...' \
+          'Usage: msg-grokbot [--to darrow|mustang|sevro|ragnar|roque|daniel] [--subject S] [--priority high|normal] [--from NAME] MESSAGE...' \
           '       echo "message" | msg-grokbot --to ragnar'
       }
 
@@ -87,9 +87,9 @@ let
       }
 
       case "$to" in
-        mustang | ragnar | roque | daniel) ;;
+        darrow | mustang | sevro | ragnar | roque | daniel) ;;
         *)
-          echo "invalid --to: $to (expected mustang, ragnar, roque, or daniel)" >&2
+          echo "invalid --to: $to (expected darrow, mustang, sevro, ragnar, roque, or daniel)" >&2
           exit 1
           ;;
       esac
@@ -154,18 +154,19 @@ in
 
       webhookUrl = lib.mkOption {
         type = lib.types.str;
-        default = "https://api2.cursor.sh/automations/webhook/c4ad411e-6704-5ef1-a6f4-ec9824020a9f";
-        description = "Webhook URL msg-grokbot POSTs to.";
+        default = "https://api2.cursor.sh/automations/webhook/cf380ac6-ca0e-5102-a844-48f27800399f";
+        description = "Webhook URL msg-grokbot POSTs to (Darrow, Chief of Staff).";
       };
 
       secretFile = lib.mkOption {
         type = lib.types.str;
-        default = "\$HOME/.config/grokbot/mustang-webhook-secret";
-        defaultText = lib.literalExpression ''"$HOME/.config/grokbot/mustang-webhook-secret"'';
+        default = "\$HOME/.config/grokbot/darrow-webhook-secret";
+        defaultText = lib.literalExpression ''"$HOME/.config/grokbot/darrow-webhook-secret"'';
         description = ''
           Bearer-token file, read at runtime. `$HOME` is expanded by the shell
           when the command runs. `GROKBOT_WEBHOOK_SECRET_FILE` overrides this
-          path. The token is never placed on a command line.
+          path. The token is never placed on a command line. On Mara the file
+          is populated from pass entry `grokbot/darrow-webhook`.
         '';
       };
     };
