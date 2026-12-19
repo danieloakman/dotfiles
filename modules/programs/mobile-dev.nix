@@ -15,7 +15,11 @@ let
       adb_args+=(-s "$ANDROID_SERIAL")
     fi
     adb() { command adb "''${adb_args[@]}" "$@"; }
-    adb wait-for-device
+    # Bounded wait: adb is a function here, so call the binary directly for timeout.
+    if ! timeout "''${ADB_WAIT_TIMEOUT:-10}" "$(command -v adb)" "''${adb_args[@]}" wait-for-device; then
+      echo "no adb device attached (adb devices -l; adb-connect <host:port> for wireless)" >&2
+      exit 1
+    fi
   '';
 in
 {
@@ -42,13 +46,13 @@ in
             runtimeInputs = [ pkgs.android-tools pkgs.gnugrep pkgs.coreutils ];
             text = ''
               set -euo pipefail
-              # Usage: adb-unlock <pin>
+              # Usage: adb-unlock [pin]   (default: $ADB_PIN)
 
-              if [[ $# -lt 1 ]]; then
-                echo "usage: adb-unlock <pin>" >&2
+              pin="''${1:-''${ADB_PIN:-}}"
+              if [[ -z "$pin" ]]; then
+                echo "usage: adb-unlock <pin> (or set ADB_PIN)" >&2
                 exit 1
               fi
-              pin="$1"
               if [[ ! "$pin" =~ ^[0-9]+$ ]]; then
                 echo "adb-unlock: PIN must be digits only" >&2
                 exit 1
@@ -131,7 +135,7 @@ in
 
           androidAdbLaunch = pkgs.writeShellApplication {
             name = "adb-launch";
-            runtimeInputs = [ pkgs.android-tools ];
+            runtimeInputs = [ pkgs.android-tools pkgs.coreutils ];
             text = ''
               set -euo pipefail
               # Usage: adb-launch <package|component|uri>
@@ -216,7 +220,7 @@ in
 
           androidAdbGrant = pkgs.writeShellApplication {
             name = "adb-grant";
-            runtimeInputs = [ pkgs.android-tools ];
+            runtimeInputs = [ pkgs.android-tools pkgs.coreutils ];
             text = ''
               set -euo pipefail
               # Usage: adb-grant <package> <permission...>
@@ -250,15 +254,15 @@ in
             text = ''
               set -euo pipefail
               # Usage: adb-connect [host:port]
-              # No args: list current `adb mdns services` candidates (no fixed IP guessing —
-              # wireless debugging's port rotates on toggle and the LAN IP can change, so a
-              # host:port from old docs/shell history may no longer be live).
-              # With host:port: adb connect, verify it attached, print the serial to export.
+              # Needs host:port from the phone's Wireless debugging screen (the port
+              # rotates on toggle and the LAN IP can change, so never reuse an old one).
+              # The packaged adb has no mdns support, so there is no discovery.
+              # Connects, verifies it attached, prints the serial to export.
 
               if [[ $# -lt 1 ]]; then
-                echo "adb-connect: no host:port given; current mdns candidates:" >&2
-                adb mdns services || true
-                echo "usage: adb-connect <host:port>" >&2
+                echo "usage: adb-connect <host:port> (from the phone's Wireless debugging screen)" >&2
+                echo "currently attached:" >&2
+                adb devices -l >&2
                 exit 1
               fi
               target="$1"

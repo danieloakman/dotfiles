@@ -13,16 +13,16 @@ Use raw `adb` for most things. Wrappers below only where they save calls. All ho
 
 ```bash
 adb-info                          # serial, model, android, battery, screen, keyguard, foreground
-adb-unlock "$PIN"                 # wake + PIN; no-op if unlocked
+adb-unlock [pin]                  # wake + PIN (arg or $ADB_PIN); no-op if unlocked
 adb-launch <pkg|pkg/.Act|https://…>   # launcher / component / VIEW intent
 adb-log <pkg> [--follow] [--lines N]  # logcat for the pkg PID (default 200 lines)
 adb-grant <pkg> CAMERA RECORD_AUDIO   # short names -> android.permission.*
-adb-connect [host:port]           # no arg: list mdns candidates; else connect + verify
+adb-connect <host:port>           # connect + verify (no mdns discovery in packaged adb)
 android-emulator-create <avd> <device-id>
 android-emulator-start <avd> [emulator args]
 ```
 
-PIN comes from the user or env for the run. Never hardcode or commit it.
+PIN comes from the user or `ADB_PIN` for the run. Never hardcode or commit it.
 
 ## Raw adb
 
@@ -42,8 +42,7 @@ The port rotates whenever Wireless debugging is toggled, and the IP can change. 
 
 ```bash
 adb devices -l        # already attached? export ANDROID_SERIAL, skip the rest
-adb-connect           # lists mdns candidates
-adb-connect <ip:port> # IP:port from the main Wireless debugging screen
+adb-connect <ip:port> # IP:port from the main Wireless debugging screen (no discovery; ask the user or read the phone)
 ```
 
 If unauthorized, pair first. The pairing dialog (6-digit code) port differs from the main screen's connect port: `adb pair <ip:pair-port>`, then `adb-connect <ip:port>`.
