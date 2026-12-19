@@ -68,8 +68,8 @@ in
       # Webhook CLI for Orca bots (Pax, Victra, …) to message Grok Bot assistants.
       # Token stays in ~/.config/grokbot/mustang-webhook-secret (or GROKBOT_WEBHOOK_SECRET_FILE).
       grok-bot.msgCli.enable = true;
-      # mobile-dev.enable = false; # Together flake supplies the Android SDK
-      mobile-dev.usb.enable = true; # seatless USB ADB (adbusers); SDK stays in project flakes
+      mobile-dev.enable = true; # project flake dev shells override ANDROID_* and PATH
+      mobile-dev.usb.enable = true; # seatless USB ADB (adbusers)
       # tmux.enable = true;
       # zellij = {
       #   enable = true;

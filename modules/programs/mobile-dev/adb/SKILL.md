@@ -49,7 +49,7 @@ If unauthorized, pair first. The pairing dialog (6-digit code) port differs from
 
 ## Emulator
 
-`android-emulator-start <avd>` picks `-gpu host` on NVIDIA and fills `DISPLAY`, `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`, `VK_ICD_FILENAMES` for SSH shells. It needs a live graphical session on the host. SDK usually comes from the project flake dev shell.
+`android-emulator-start <avd>` picks `-gpu host` on NVIDIA and fills `DISPLAY`, `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`, `VK_ICD_FILENAMES` for SSH shells. It needs a live graphical session on the host. Project flake dev shells may supply their own SDK and `android-emulator-start`; those take precedence on PATH.
 
 Akatosh: when up (wake with `wake-akatosh`), it can host the emulator over ssh, with the local adb pointed at its server (`ADB_SERVER_SOCKET=tcp:localhost:<port>` plus `ssh -L <port>:localhost:5037 akatosh`; the tunnel itself was verified). Running the emulator there over ssh has not been verified: a headless ssh start failed with "Could not start renderer", so no working recipe yet.
 

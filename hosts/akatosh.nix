@@ -64,6 +64,7 @@ in
       # gnome.enable = true;
     };
     programs = {
+      mobile-dev.enable = true;
       opencode = {
         enable = true;
         providers = {
