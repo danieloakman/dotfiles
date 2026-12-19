@@ -33,7 +33,6 @@ adb shell input keyevent KEYCODE_SLEEP       # lock
 adb shell settings put global stay_on_while_plugged_in 7   # stay awake (0 = off)
 adb install -r app.apk | uninstall | push | pull | reboot
 adb shell input tap|swipe|text|keyevent ...
-adb emu kill                                 # stop emulator
 ```
 
 ## Wireless phone
@@ -51,7 +50,7 @@ If unauthorized, pair first. The pairing dialog (6-digit code) port differs from
 
 `android-emulator-start <avd>` picks `-gpu host` on NVIDIA and fills `DISPLAY`, `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`, `VK_ICD_FILENAMES` for SSH shells. It needs a live graphical session on the host. mobile-dev installs it globally on Linux; a project flake dev shell may supply its own SDK and wrappers, which take precedence on PATH.
 
-Raw fallbacks when the wrappers are missing:
+Raw emulator commands (replace the dropped list/stop/delete wrappers):
 
 ```bash
 emulator -list-avds                # list AVDs
