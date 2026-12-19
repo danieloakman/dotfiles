@@ -1,6 +1,6 @@
 { env, ... }:
 let
-  cleanArgs = "--keep-since 14d --keep 3";
+  cleanArgs = "--keep-since 14d --keep 3 --keep-one";
 in
 {
   # Clean runs `nh clean all` on NixOS (system generations + store) and
