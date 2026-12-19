@@ -476,6 +476,26 @@ in
               gpu_mode="auto"
               if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
                 gpu_mode="host"
+
+                # Remote shells (for example SSH) have no display or Vulkan set.
+                # Point the emulator at the active display and the NVIDIA Vulkan driver.
+                if [[ -z "''${XDG_RUNTIME_DIR:-}" && -d "/run/user/$(id -u)" ]]; then
+                  export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+                fi
+                if [[ -z "''${DISPLAY:-}" && -S /tmp/.X11-unix/X0 ]]; then
+                  export DISPLAY=:0
+                fi
+                if [[ -n "''${XDG_RUNTIME_DIR:-}" && -z "''${WAYLAND_DISPLAY:-}" ]]; then
+                  for sock in "''${XDG_RUNTIME_DIR}"/wayland-*; do
+                    if [[ -S "$sock" ]]; then
+                      export WAYLAND_DISPLAY="$(basename "$sock")"
+                      break
+                    fi
+                  done
+                fi
+                if [[ -z "''${VK_ICD_FILENAMES:-}" && -f /run/opengl-driver/share/vulkan/icd.d/nvidia_icd.json ]]; then
+                  export VK_ICD_FILENAMES=/run/opengl-driver/share/vulkan/icd.d/nvidia_icd.json
+                fi
               fi
 
               ${finalSdkPkgs}/bin/emulator -avd "$avd_name" -gpu "$gpu_mode" "$@"
