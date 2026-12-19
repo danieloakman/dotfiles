@@ -405,7 +405,6 @@ in
             units = [ "orca-serve.service" ];
             scope = "user";
             inherit (env) user;
-            memoryHigh = "2G";
             oomScoreAdjust = 350;
           };
         };
