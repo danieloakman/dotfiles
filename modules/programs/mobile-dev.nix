@@ -393,6 +393,12 @@ in
                 if [[ -z "''${VK_ICD_FILENAMES:-}" && -f /run/opengl-driver/share/vulkan/icd.d/nvidia_icd.json ]]; then
                   export VK_ICD_FILENAMES=/run/opengl-driver/share/vulkan/icd.d/nvidia_icd.json
                 fi
+
+                # The emulator dlopens libGL.so.1 (GLX), which is on no default
+                # library path on NixOS. Without it, renderer init fails with
+                # "Could not query GLX version" / "Could not start renderer (-2)"
+                # and leaves an orphan qemu process behind (no adb registration).
+                export LD_LIBRARY_PATH="${pkgs.libglvnd}/lib:/run/opengl-driver/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
               fi
 
               ${finalSdkPkgs}/bin/emulator -avd "$avd_name" -gpu "$gpu_mode" "$@"

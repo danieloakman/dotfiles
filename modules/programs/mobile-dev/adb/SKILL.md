@@ -48,7 +48,7 @@ If unauthorized, pair first. The pairing dialog (6-digit code) port differs from
 
 ## Emulator
 
-`android-emulator-start <avd>` picks `-gpu host` on NVIDIA and fills `DISPLAY`, `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`, `VK_ICD_FILENAMES` for SSH shells. It needs a live graphical session on the host. mobile-dev installs it globally on Linux; a project flake dev shell may supply its own SDK and wrappers, which take precedence on PATH.
+`android-emulator-start <avd>` picks `-gpu host` on NVIDIA and fills `DISPLAY`, `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`, `VK_ICD_FILENAMES`, plus `LD_LIBRARY_PATH` (libglvnd for `libGL.so.1`, `/run/opengl-driver/lib`) for SSH shells. mobile-dev installs it globally on Linux; a project flake dev shell may supply its own SDK and wrappers, which take precedence on PATH.
 
 Raw emulator commands (replace the dropped list/stop/delete wrappers):
 
@@ -58,7 +58,25 @@ adb emu kill                       # stop the running emulator
 avdmanager delete avd -n <name>    # delete an AVD
 ```
 
-Akatosh: when up (wake with `wake-akatosh`), it can host the emulator over ssh, with the local adb pointed at its server (`ADB_SERVER_SOCKET=tcp:localhost:<port>` plus `ssh -L <port>:localhost:5037 akatosh`; the tunnel itself was verified). Running the emulator there over ssh has not been verified: a headless ssh start failed with "Could not start renderer", so no working recipe yet.
+### Akatosh over ssh (verified, headless, NVIDIA GPU)
+
+Akatosh (wake with `wake-akatosh`) hosts the emulator; drive it from another machine through an ssh tunnel to its adb server. Only AVD there is `main`.
+
+```bash
+# On Akatosh (ssh dano@akatosh.dinosaur-crocodile.ts.net). Detach so it outlives the shell:
+setsid nohup android-emulator-start main -no-window -no-snapshot -no-audio >/tmp/emu.log 2>&1 </dev/null &
+# Elsewhere: tunnel adb, then use it normally
+ssh -f -N -L 15037:127.0.0.1:5037 dano@akatosh.dinosaur-crocodile.ts.net
+export ADB_SERVER_SOCKET=tcp:127.0.0.1:15037
+adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 5; done
+adb exec-out screencap -p > /tmp/shot.png
+adb emu kill                              # stop
+```
+
+Notes:
+- Always pass `-no-window` over ssh. Boot takes about a minute; GLES reports the NVIDIA GPU.
+- Root cause of the old "Can't initialize RenderLib ... Could not start renderer (Error: -2)" ("Could not query GLX version" in `-verbose`): `libGL.so.1` was on no library path, so the emulator could not init GLX. The wrapper now sets `LD_LIBRARY_PATH`. For a raw `emulator` (no wrapper) set `LD_LIBRARY_PATH=<libglvnd>/lib:/run/opengl-driver/lib` yourself.
+- A failed renderer start leaves an orphan `qemu-system-x86_64-headless` running: no adb registration, only random `::1` ports, and a later start says "Another emulator is still running". It ignores SIGTERM; `kill -9` it (find with `pgrep qemu-system`; do not `pkill -f` from an ssh command, it matches itself).
 
 ## Observe
 
