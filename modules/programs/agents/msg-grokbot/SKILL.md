@@ -2,31 +2,34 @@
 name: msg-grokbot
 description: >-
   On Mara, message Daniel's Grok Bot assistants with the msg-grokbot CLI.
-  Mustang (dev, default), Ragnar (personal life), Roque (Lens of Brown), or
-  Daniel via Mustang. One-way; HTTP 200 means delivered.
+  Darrow (Chief of Staff, default), Mustang (Dev Worker), Sevro (Ops),
+  Ragnar (personal), Roque (Lens of Brown), or Daniel via Darrow. One-way;
+  HTTP 200 means delivered.
 ---
 
 # msg-grokbot
 
 Use when an Orca bot or agent on Mara needs to message Daniel's Grok Bot assistants:
 
-- **Mustang** — dev bot, and the default
-- **Ragnar** — personal life
-- **Roque** — Lens of Brown business
-- **Daniel** — Daniel himself, via Mustang (`--to daniel`)
+- **Darrow** — Chief of Staff and the front door; the default
+- **Mustang** — Dev Worker
+- **Sevro** — Ops
+- **Ragnar** — personal
+- **Roque** — Lens of Brown
+- **Daniel** — Daniel himself, via Darrow (`--to daniel`)
 
-`msg-grokbot` is on PATH on Mara (Home Manager). Every message is POSTed to Mustang's webhook; Mustang relays it to `--to`. This is one-way: replies do not come back through this CLI.
+`msg-grokbot` is on PATH on Mara (Home Manager). Every message is POSTed to Darrow's webhook; Darrow relays it to `--to`. This is one-way: replies do not come back through this CLI.
 
-Do not put secrets, tokens, or credentials in the message. The bearer token is read from a file (`GROKBOT_WEBHOOK_SECRET_FILE`, or `~/.config/grokbot/mustang-webhook-secret`). Never pass the token as an argument.
+Do not put secrets, tokens, or credentials in the message. The bearer token is read from a file (`GROKBOT_WEBHOOK_SECRET_FILE`, or `~/.config/grokbot/darrow-webhook-secret`, sourced from pass `grokbot/darrow-webhook`). Never pass the token as an argument.
 
 ## Usage
 
 ```bash
-msg-grokbot [--to mustang|ragnar|roque|daniel] [--subject S] [--priority high|normal] [--from NAME] MESSAGE...
+msg-grokbot [--to darrow|mustang|sevro|ragnar|roque|daniel] [--subject S] [--priority high|normal] [--from NAME] MESSAGE...
 echo "message" | msg-grokbot --to ragnar
 ```
 
-- `--to`: `mustang` (default), `ragnar`, `roque`, or `daniel`
+- `--to`: `darrow` (default), `mustang`, `sevro`, `ragnar`, `roque`, or `daniel`
 - `--subject`: optional short subject
 - `--priority`: `high` or `normal` (default `normal`)
 - `--from`: sender name (default `$ORCA_BOT_NAME`, or `orca-agent`)

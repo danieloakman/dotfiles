@@ -66,7 +66,9 @@ in
         };
       };
       # Webhook CLI for Orca bots (Pax, Victra, …) to message Grok Bot assistants.
-      # Token stays in ~/.config/grokbot/mustang-webhook-secret (or GROKBOT_WEBHOOK_SECRET_FILE).
+      # Messages go to Darrow (Chief of Staff). Token stays in
+      # ~/.config/grokbot/darrow-webhook-secret (pass grokbot/darrow-webhook),
+      # or GROKBOT_WEBHOOK_SECRET_FILE.
       grok-bot.msgCli.enable = true;
       mobile-dev.enable = true; # project flake dev shells override ANDROID_* and PATH
       mobile-dev.usb.enable = true; # seatless USB ADB (adbusers)
