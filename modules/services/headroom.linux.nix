@@ -125,7 +125,7 @@ in
         units = [ "headroom.service" ];
         scope = "user";
         inherit (env) user;
-        memoryHigh = "2G";
+        memoryHigh = "4G";
         oomScoreAdjust = 300;
       };
 
