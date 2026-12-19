@@ -5,9 +5,9 @@ let
   adbGroup = "adbusers";
   # USB ADB ACL: systemd uaccess alone needs a logind seat; agents/SSH often have none.
   usbEnabled = cfg.usb.enable || cfg.enable;
-  androidAdbSkill = ./mobile-dev/android-adb;
+  adbSkill = ./mobile-dev/adb;
 
-  # Shared by android-adb-* wrappers. Escaping is for Nix indented strings.
+  # Shared by adb-* wrappers. Escaping is for Nix indented strings.
   adbSetup = ''
     # Optional: ANDROID_SERIAL=<serial> when multiple devices are attached.
     adb_args=()
@@ -15,7 +15,11 @@ let
       adb_args+=(-s "$ANDROID_SERIAL")
     fi
     adb() { command adb "''${adb_args[@]}" "$@"; }
-    adb wait-for-device
+    # Bounded wait: adb is a function here, so call the binary directly for timeout.
+    if ! timeout "''${ADB_WAIT_TIMEOUT:-10}" "$(command -v adb)" "''${adb_args[@]}" wait-for-device; then
+      echo "no adb device attached (adb devices -l; adb-connect <host:port> for wireless)" >&2
+      exit 1
+    fi
   '';
 in
 {
@@ -38,19 +42,19 @@ in
       linux =
         let
           androidAdbUnlock = pkgs.writeShellApplication {
-            name = "android-adb-unlock";
+            name = "adb-unlock";
             runtimeInputs = [ pkgs.android-tools pkgs.gnugrep pkgs.coreutils ];
             text = ''
               set -euo pipefail
-              # Usage: android-adb-unlock <pin>
+              # Usage: adb-unlock [pin]   (default: $ADB_PIN)
 
-              if [[ $# -lt 1 ]]; then
-                echo "usage: android-adb-unlock <pin>" >&2
+              pin="''${1:-''${ADB_PIN:-}}"
+              if [[ -z "$pin" ]]; then
+                echo "usage: adb-unlock <pin> (or set ADB_PIN)" >&2
                 exit 1
               fi
-              pin="$1"
               if [[ ! "$pin" =~ ^[0-9]+$ ]]; then
-                echo "android-adb-unlock: PIN must be digits only" >&2
+                echo "adb-unlock: PIN must be digits only" >&2
                 exit 1
               fi
 
@@ -60,7 +64,7 @@ in
               sleep 0.4
 
               if adb shell dumpsys window 2>/dev/null | grep -q 'isKeyguardShowing=false'; then
-                echo "android-adb-unlock: already unlocked"
+                echo "adb-unlock: already unlocked"
                 exit 0
               fi
 
@@ -79,33 +83,20 @@ in
               sleep 0.6
 
               if adb shell dumpsys window 2>/dev/null | grep -q 'isKeyguardShowing=false'; then
-                echo "android-adb-unlock: unlocked"
+                echo "adb-unlock: unlocked"
                 exit 0
               fi
-              echo "android-adb-unlock: keyguard still showing (wrong PIN or UI changed)" >&2
+              echo "adb-unlock: keyguard still showing (wrong PIN or UI changed)" >&2
               exit 1
             '';
           };
 
-          androidAdbLock = pkgs.writeShellApplication {
-            name = "android-adb-lock";
-            runtimeInputs = [ pkgs.android-tools ];
-            text = ''
-              set -euo pipefail
-              # Usage: android-adb-lock
-
-              ${adbSetup}
-              adb shell input keyevent KEYCODE_SLEEP >/dev/null
-              echo "android-adb-lock: locked"
-            '';
-          };
-
           androidAdbInfo = pkgs.writeShellApplication {
-            name = "android-adb-info";
+            name = "adb-info";
             runtimeInputs = [ pkgs.android-tools pkgs.gnugrep pkgs.coreutils pkgs.gawk ];
             text = ''
               set -euo pipefail
-              # Usage: android-adb-info
+              # Usage: adb-info
 
               ${adbSetup}
 
@@ -142,57 +133,18 @@ in
             '';
           };
 
-          androidAdbScreenshot = pkgs.writeShellApplication {
-            name = "android-adb-screenshot";
+          androidAdbLaunch = pkgs.writeShellApplication {
+            name = "adb-launch";
             runtimeInputs = [ pkgs.android-tools pkgs.coreutils ];
             text = ''
               set -euo pipefail
-              # Usage: android-adb-screenshot [path]
-              # Default: $XDG_RUNTIME_DIR/android-adb/screenshot-YYYYMMDD-HHMMSS.png
-              #          (falls back to /tmp/android-adb/)
-
-              ${adbSetup}
-
-              outdir="''${XDG_RUNTIME_DIR:-/tmp}/android-adb"
-              mkdir -p "$outdir"
-              path="''${1:-$outdir/screenshot-$(date +%Y%m%d-%H%M%S).png}"
-              mkdir -p "$(dirname "$path")"
-              adb exec-out screencap -p > "$path"
-              echo "$path"
-            '';
-          };
-
-          androidAdbClear = pkgs.writeShellApplication {
-            name = "android-adb-clear";
-            runtimeInputs = [ pkgs.android-tools ];
-            text = ''
-              set -euo pipefail
-              # Usage: android-adb-clear <package>
-
-              if [[ $# -lt 1 ]]; then
-                echo "usage: android-adb-clear <package>" >&2
-                exit 1
-              fi
-              pkg="$1"
-
-              ${adbSetup}
-              adb shell pm clear "$pkg" >/dev/null
-              echo "android-adb-clear: cleared $pkg"
-            '';
-          };
-
-          androidAdbLaunch = pkgs.writeShellApplication {
-            name = "android-adb-launch";
-            runtimeInputs = [ pkgs.android-tools ];
-            text = ''
-              set -euo pipefail
-              # Usage: android-adb-launch <package|component|uri>
+              # Usage: adb-launch <package|component|uri>
               #   package   → launcher activity via monkey
               #   pkg/.Act  → am start -n
               #   https://… → VIEW intent
 
               if [[ $# -lt 1 ]]; then
-                echo "usage: android-adb-launch <package|component|uri>" >&2
+                echo "usage: adb-launch <package|component|uri>" >&2
                 exit 1
               fi
               target="$1"
@@ -201,27 +153,27 @@ in
 
               if [[ "$target" == *"://"* ]]; then
                 adb shell am start -a android.intent.action.VIEW -d "$target" >/dev/null
-                echo "android-adb-launch: opened $target"
+                echo "adb-launch: opened $target"
               elif [[ "$target" == */* ]]; then
                 adb shell am start -n "$target" >/dev/null
-                echo "android-adb-launch: started $target"
+                echo "adb-launch: started $target"
               else
                 adb shell monkey -p "$target" -c android.intent.category.LAUNCHER 1 >/dev/null
-                echo "android-adb-launch: launched $target"
+                echo "adb-launch: launched $target"
               fi
             '';
           };
 
           androidAdbLog = pkgs.writeShellApplication {
-            name = "android-adb-log";
+            name = "adb-log";
             runtimeInputs = [ pkgs.android-tools pkgs.coreutils ];
             text = ''
               set -euo pipefail
-              # Usage: android-adb-log <package> [--follow] [--lines N]
+              # Usage: adb-log <package> [--follow] [--lines N]
               # Default: dump last 200 lines for the package's PID (or all -d if not running).
 
               if [[ $# -lt 1 ]]; then
-                echo "usage: android-adb-log <package> [--follow] [--lines N]" >&2
+                echo "usage: adb-log <package> [--follow] [--lines N]" >&2
                 exit 1
               fi
               pkg="$1"
@@ -233,14 +185,14 @@ in
                   --follow) follow=1; shift ;;
                   --lines)
                     if [[ $# -lt 2 ]]; then
-                      echo "android-adb-log: --lines needs a value" >&2
+                      echo "adb-log: --lines needs a value" >&2
                       exit 1
                     fi
                     lines="$2"
                     shift 2
                     ;;
                   *)
-                    echo "usage: android-adb-log <package> [--follow] [--lines N]" >&2
+                    echo "usage: adb-log <package> [--follow] [--lines N]" >&2
                     exit 1
                     ;;
                 esac
@@ -256,7 +208,7 @@ in
                   adb logcat -d --pid="$pid" -t "$lines"
                 fi
               else
-                echo "android-adb-log: $pkg not running; dumping unfiltered buffer (-t $lines)" >&2
+                echo "adb-log: $pkg not running; dumping unfiltered buffer (-t $lines)" >&2
                 if [[ "$follow" -eq 1 ]]; then
                   adb logcat
                 else
@@ -267,16 +219,16 @@ in
           };
 
           androidAdbGrant = pkgs.writeShellApplication {
-            name = "android-adb-grant";
-            runtimeInputs = [ pkgs.android-tools ];
+            name = "adb-grant";
+            runtimeInputs = [ pkgs.android-tools pkgs.coreutils ];
             text = ''
               set -euo pipefail
-              # Usage: android-adb-grant <package> <permission...>
+              # Usage: adb-grant <package> <permission...>
               # Short names (CAMERA) expand to android.permission.CAMERA.
               # Pass android.permission.* (or other namespaces) unchanged.
 
               if [[ $# -lt 2 ]]; then
-                echo "usage: android-adb-grant <package> <permission...>" >&2
+                echo "usage: adb-grant <package> <permission...>" >&2
                 exit 1
               fi
               pkg="$1"
@@ -291,74 +243,26 @@ in
                   perm="android.permission.$raw"
                 fi
                 adb shell pm grant "$pkg" "$perm"
-                echo "android-adb-grant: $pkg ← $perm"
+                echo "adb-grant: $pkg ← $perm"
               done
             '';
           };
 
-          # Developer option "Stay awake" → global stay_on_while_plugged_in
-          # (keeps screen on while charging: AC|USB|wireless).
-          androidAdbScreenAwake = pkgs.writeShellApplication {
-            name = "android-adb-screen-awake";
-            runtimeInputs = [ pkgs.android-tools pkgs.coreutils ];
-            text = ''
-              set -euo pipefail
-              # Usage: android-adb-screen-awake [true|false|on|off|1|0]
-              # No args: print current state.
-              # Maps to Developer options → Stay awake (while charging).
-
-              ${adbSetup}
-
-              # BatteryManager: AC=1 USB=2 WIRELESS=4 → all plugged = 7
-              on_value=7
-              off_value=0
-
-              current="$(adb shell settings get global stay_on_while_plugged_in 2>/dev/null | tr -d '\r' || true)"
-              if [[ -z "$current" || "$current" == "null" ]]; then
-                current="0"
-              fi
-
-              if [[ $# -lt 1 ]]; then
-                if [[ "$current" != "0" ]]; then
-                  echo "android-adb-screen-awake: on (stay_on_while_plugged_in=$current)"
-                else
-                  echo "android-adb-screen-awake: off (stay_on_while_plugged_in=0)"
-                fi
-                exit 0
-              fi
-
-              case "$1" in
-                true|on|1)
-                  adb shell settings put global stay_on_while_plugged_in "$on_value"
-                  echo "android-adb-screen-awake: on (stay_on_while_plugged_in=$on_value)"
-                  ;;
-                false|off|0)
-                  adb shell settings put global stay_on_while_plugged_in "$off_value"
-                  echo "android-adb-screen-awake: off (stay_on_while_plugged_in=$off_value)"
-                  ;;
-                *)
-                  echo "usage: android-adb-screen-awake [true|false|on|off|1|0]" >&2
-                  exit 1
-                  ;;
-              esac
-            '';
-          };
-
           androidAdbConnect = pkgs.writeShellApplication {
-            name = "android-adb-connect";
+            name = "adb-connect";
             runtimeInputs = [ pkgs.android-tools pkgs.gnugrep pkgs.gawk pkgs.coreutils ];
             text = ''
               set -euo pipefail
-              # Usage: android-adb-connect [host:port]
-              # No args: list current `adb mdns services` candidates (no fixed IP guessing —
-              # wireless debugging's port rotates on toggle and the LAN IP can change, so a
-              # host:port from old docs/shell history may no longer be live).
-              # With host:port: adb connect, verify it attached, print the serial to export.
+              # Usage: adb-connect [host:port]
+              # Needs host:port from the phone's Wireless debugging screen (the port
+              # rotates on toggle and the LAN IP can change, so never reuse an old one).
+              # The packaged adb has no mdns support, so there is no discovery.
+              # Connects, verifies it attached, prints the serial to export.
 
               if [[ $# -lt 1 ]]; then
-                echo "android-adb-connect: no host:port given; current mdns candidates:" >&2
-                adb mdns services || true
-                echo "usage: android-adb-connect <host:port>" >&2
+                echo "usage: adb-connect <host:port> (from the phone's Wireless debugging screen)" >&2
+                echo "currently attached:" >&2
+                adb devices -l >&2
                 exit 1
               fi
               target="$1"
@@ -372,14 +276,14 @@ in
               state="$(awk '{print $2}' <<< "$line")"
 
               if [[ "$state" == "unauthorized" ]]; then
-                echo "android-adb-connect: $target is unauthorized; pair first: adb pair <host:pair-port>" >&2
+                echo "adb-connect: $target is unauthorized; pair first: adb pair <host:pair-port>" >&2
                 exit 1
               elif [[ "$state" != "device" ]]; then
-                echo "android-adb-connect: $target did not attach as a device (state: '$state'; offline or port rotated)" >&2
+                echo "adb-connect: $target did not attach as a device (state: '$state'; offline or port rotated)" >&2
                 exit 1
               fi
 
-              echo "android-adb-connect: connected $serial"
+              echo "adb-connect: connected $serial"
               echo "export ANDROID_SERIAL=$serial"
             '';
           };
@@ -387,21 +291,17 @@ in
           androidAdbPackages = [
             pkgs.android-tools
             androidAdbUnlock
-            androidAdbLock
             androidAdbInfo
-            androidAdbScreenshot
-            androidAdbClear
             androidAdbLaunch
             androidAdbLog
             androidAdbGrant
-            androidAdbScreenAwake
             androidAdbConnect
           ];
         in
         {
           environment.systemPackages = androidAdbPackages;
 
-          my.programs.agents.skill-dirs.android-adb = lib.mkIf config.my.programs.agents.enable androidAdbSkill;
+          my.programs.agents.skill-dirs.adb = lib.mkIf config.my.programs.agents.enable adbSkill;
 
           my.programs.agents.sandbox.extra-allowed-packages = lib.mkIf config.my.programs.agents.enable (
             lib.mkAfter androidAdbPackages
@@ -458,9 +358,6 @@ in
           environment.systemPackages = with pkgs; [
             scrcpy # For mirroring the screen of your phone to your computer
             finalSdkPkgs
-            (writeShellScriptBin "android-emulator-list" ''
-              ${finalSdkPkgs}/bin/avdmanager list avd
-            '')
             (writeShellScriptBin "android-emulator-start" ''
               set -euo pipefail
 
@@ -500,9 +397,6 @@ in
 
               ${finalSdkPkgs}/bin/emulator -avd "$avd_name" -gpu "$gpu_mode" "$@"
             '')
-            (writeShellScriptBin "android-emulator-shutdown" ''
-              ${finalSdkPkgs}/bin/emulator -avd $1 -shutdown
-            '')
             (writeShellScriptBin "android-emulator-create" ''
               set -euo pipefail
 
@@ -515,9 +409,6 @@ in
               device_id="$2"
 
               ${finalSdkPkgs}/bin/avdmanager create avd --name "$avd_name" --package "${systemImageStr}" --device "$device_id" --sdcard "2048M" --force
-            '')
-            (writeShellScriptBin "android-emulator-delete" ''
-              ${finalSdkPkgs}/bin/avdmanager delete avd --name $1
             '')
           ];
           home-manager.users.${env.user} = {
