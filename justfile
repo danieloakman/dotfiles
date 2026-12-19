@@ -33,7 +33,7 @@ gc:
     set -euo pipefail
     df -h / | tail -1
     rm -f '{{ repo }}/result'
-    sudo nh clean all --keep-since 3d --keep 2
+    sudo nh clean all --keep-since 3d --keep 2 --keep-one
     df -h / | tail -1
 
 # Keep 3 gens / last 5d (same policy as mara nh.clean timer).
@@ -43,7 +43,7 @@ gc-soft:
     set -euo pipefail
     df -h / | tail -1
     rm -f '{{ repo }}/result'
-    sudo nh clean all --keep-since 5d --keep 3
+    sudo nh clean all --keep-since 5d --keep 3 --keep-one
     df -h / | tail -1
 
 # Current gen only + journal vacuum to 200M. No rollback room.
@@ -53,7 +53,7 @@ gc-hard:
     set -euo pipefail
     df -h / | tail -1
     rm -f '{{ repo }}/result'
-    sudo nh clean all --keep 1
+    sudo nh clean all --keep 1 --keep-one
     sudo journalctl --vacuum-size=200M
     df -h / | tail -1
 
@@ -66,7 +66,7 @@ gc-dry:
     if [[ -e '{{ repo }}/result' ]]; then
       echo "would remove {{ repo }}/result (pins a build closure)"
     fi
-    sudo nh clean all --keep-since 3d --keep 2 --dry
+    sudo nh clean all --keep-since 3d --keep 2 --dry --keep-one
 
 # Keep 2 gens / last 3d (user profiles).
 [macos]
@@ -74,7 +74,7 @@ gc:
     #!/usr/bin/env bash
     set -euo pipefail
     rm -f '{{ repo }}/result'
-    nh clean user --keep-since 3d --keep 2
+    nh clean user --keep-since 3d --keep 2 --keep-one
 
 # Current user gen only.
 [macos]
@@ -82,7 +82,7 @@ gc-hard:
     #!/usr/bin/env bash
     set -euo pipefail
     rm -f '{{ repo }}/result'
-    nh clean user --keep 1
+    nh clean user --keep 1 --keep-one
 
 [positional-arguments]
 check *args:

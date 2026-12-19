@@ -290,7 +290,7 @@ in
   # Small root NVMe (233G, /nix on the same filesystem) + frequent rebuilds.
   # Tighter generation GC than the shared 14d/3 policy. The timer is
   # programs.nh.clean (weekly). nix.gc.automatic stays off.
-  programs.nh.clean.extraArgs = lib.mkForce "--keep-since 5d --keep 3";
+  programs.nh.clean.extraArgs = lib.mkForce "--keep-since 5d --keep 3 --keep-one";
 
   # Prefer akatosh when available; local max-jobs stay auto so solo rebuilds stay fast.
   # min-free / max-free only delete unreachable store paths during a build.
