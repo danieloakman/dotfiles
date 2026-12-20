@@ -3,7 +3,7 @@
 # existing tailnet-only :443 as /orca-status.json (never Funnel).
 { config, lib, pkgs, env, ... }:
 let
-  cfg = config.my.services.orca-status-feed;
+  cfg = config.my.programs.orca.status-feed;
   ts = lib.getExe config.services.tailscale.package;
   feed = lib.getExe' config.my.programs.bun-scripts.package "orca-status-feed";
   orcaBin = lib.getExe' config.my.programs.orca.package "orca";
@@ -11,7 +11,7 @@ let
   outFile = "${env.home}/.local/state/orca-status-feed/orca-status.json";
 in
 {
-  options.my.services.orca-status-feed = {
+  options.my.programs.orca.status-feed = {
     enable = lib.mkEnableOption ''
       publishing a JSON status feed of Orca bots at
       https://<host>.<tailnet>.ts.net/orca-status.json (tailnet only)
@@ -33,8 +33,8 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion = config.my.programs.bun-scripts.enable && config.my.programs.orca.enable;
-        message = "my.services.orca-status-feed requires my.programs.bun-scripts.enable and my.programs.orca.enable.";
+        assertion = config.my.programs.bun-scripts.enable;
+        message = "my.programs.orca.status-feed requires my.programs.bun-scripts.enable.";
       }
     ];
 

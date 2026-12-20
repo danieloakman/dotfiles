@@ -1,4 +1,5 @@
 #! bun
+import { safeCall, truncate as clip } from '@danoaky/js-utils';
 import { execFile } from 'child_process';
 import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'fs';
 import meow from 'meow';
@@ -57,8 +58,7 @@ export const ERROR_WINDOW_MS = 6 * 60 * 60 * 1000;
 const FAILED_WORK_STATES = new Set(['failed', 'error', 'errored']);
 
 export function truncate(text: string, max: number): string {
-	const flat = text.replace(/\s+/g, ' ').trim();
-	return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}…`;
+	return clip(text.replace(/\s+/g, ' ').trim(), { length: max, ellipsis: '…' });
 }
 
 /** Strips pairing codes, URLs with credentials and long opaque strings from free text. */
@@ -150,34 +150,25 @@ async function orcaJson(bin: string, args: string[]): Promise<any> {
 	return parsed.result;
 }
 
-async function settle<T>(fn: () => Promise<T>): Promise<T | null> {
-	try {
-		return await fn();
-	} catch (e) {
-		console.error((e as Error).message);
-		return null;
-	}
-}
-
 export async function collect(bin: string): Promise<BotInput[]> {
 	// Bot list is required: without it keep the last good file.
 	const { bots } = await orcaJson(bin, ['bot', 'list']);
 	// Worktree data only sharpens the running signal; tolerate failure.
-	const ps = await settle(() => orcaJson(bin, ['worktree', 'ps']));
+	const ps = await safeCall(() => orcaJson(bin, ['worktree', 'ps']));
 	const worktrees: any[] = ps?.worktrees ?? [];
 
 	return Promise.all(
 		bots.map(async (b: { id: string; name: string }): Promise<BotInput> => {
 			const [items, work] = await Promise.all([
-				settle(() => orcaJson(bin, ['bot', 'item', 'list', '--bot', b.id])),
-				settle(() => orcaJson(bin, ['bot', 'work', 'list', '--bot', b.id]))
+				safeCall(() => orcaJson(bin, ['bot', 'item', 'list', '--bot', b.id])),
+				safeCall(() => orcaJson(bin, ['bot', 'work', 'list', '--bot', b.id]))
 			]);
 			const openItems: ItemInfo[] | null = items
 				? items.items.map((i: any) => ({ title: String(i.title ?? ''), status: String(i.status) }))
 				: null;
 			let lastItem: ItemInfo | null = null;
 			if (openItems?.length === 0) {
-				const all = await settle(() =>
+				const all = await safeCall(() =>
 					orcaJson(bin, ['bot', 'item', 'list', '--bot', b.id, '--all', '--limit', '1'])
 				);
 				const i = all?.items?.[0];
