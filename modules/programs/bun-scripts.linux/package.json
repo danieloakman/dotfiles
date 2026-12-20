@@ -58,6 +58,7 @@
     "gmail-api": "dist/gmail-api.js",
     "gtasks-api": "dist/gtasks-api.js",
     "nwt": "dist/nwt.js",
+    "orca-status-feed": "dist/orca-status-feed.js",
     "move-mouse": "dist/move-mouse.js",
     "passs": "dist/passs.js",
     "weather": "dist/weather.js",

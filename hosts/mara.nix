@@ -144,6 +144,8 @@ in
         feeds.enable = true;
         triage.enable = true;
       };
+      # JSON bot status for the phone widget: https://mara.dinosaur-crocodile.ts.net/orca-status.json (tailnet only).
+      orca-status-feed.enable = true;
       pia.enable = true;
       playwright-browser = {
         enable = true;

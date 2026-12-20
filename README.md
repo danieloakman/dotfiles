@@ -96,3 +96,4 @@ text = ''
 * */boot/kernels* may occasionally fill up with unused linux kernels and need to be manually cleaned up, i.e. `sudo rm /boot/kernels/*6.6.33*`
 * Nix caches build results, so if no files have changed, running a build again will produce the same output or error. Keep this in mind when trying to fix an error like the */boot* disk space issue.
 * Make sure a new derivation is actually made to the boot list. Doing `nh os boot` from within a devenv shell or other container will not make a new derivation.
+* `my.services.orca-status-feed.enable` (Mara) publishes a read-only JSON status feed of Orca bots at `https://mara.dinosaur-crocodile.ts.net/orca-status.json` (tailnet only, via `tailscale serve`, never Funnel) for a phone widget; shape: `{"updated", "bots": [{"id", "name", "status", "detail", "link"}]}`.
