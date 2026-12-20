@@ -9,12 +9,19 @@ let
   adminAddr = "127.0.0.1:${toString cfg.admin-port}";
   publicUrl = "https://${cfg.funnel.hostname}:${toString cfg.funnel.port}";
   passEntry = "api_keys/grid-preview/garage-dev";
+  cliDir = "/run/garage-cli";
+  toml = pkgs.formats.toml { };
+  serverSettings = config.services.garage.settings;
+  # Client config for the `garage` CLI: same cluster, but node_key is read from
+  # cliDir (the daemon's metadata_dir is DynamicUser-private under /var/lib/private).
+  cliConfig = toml.generate "garage-cli.toml" (serverSettings // { metadata_dir = "${cliDir}/meta"; });
 
   bootstrap = pkgs.writeShellApplication {
     name = "garage-dev-bootstrap";
     runtimeInputs = [ pkgs.coreutils pkgs.gawk pkgs.gnugrep pkgs.gnused pkgs.jq pkgs.awscli2 ];
     # `garage` (sops env wrapper) and `pass` come from the system PATH.
     text = ''
+      export GARAGE_CONFIG_FILE=${cliConfig}
       # Idempotent. Prints no secrets: the S3 key goes straight into pass via stdin.
       bucket=${lib.escapeShellArg cfg.bucket}
       keyname=grid-preview-dev
@@ -162,6 +169,37 @@ in
       };
 
       systemd.services.garage.after = [ "sops-nix.service" ];
+
+      # The daemon's /var/lib/garage is private to its DynamicUser, so the CLI
+      # (which needs node_key{,.pub}) cannot run as the login user. Publish a copy
+      # to group `secrets`, which already holds the RPC secret and admin token
+      # (same privilege). No sudo needed for `garage` / garage-dev-bootstrap.
+      environment.variables.GARAGE_CONFIG_FILE = "${cliConfig}";
+      systemd.services.garage-cli-key = {
+        description = "Publish Garage node key for the group-readable CLI config";
+        after = [ "garage.service" ];
+        bindsTo = [ "garage.service" ];
+        wantedBy = [ "garage.service" ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          TimeoutStartSec = "60s";
+          RuntimeDirectory = "garage-cli";
+          RuntimeDirectoryMode = "0750";
+          RuntimeDirectoryPreserve = true;
+        };
+        script = ''
+          src=/var/lib/private/garage/meta
+          for _ in $(seq 30); do
+            [ -s "$src/node_key" ] && [ -s "$src/node_key.pub" ] && break
+            sleep 1
+          done
+          [ -s "$src/node_key.pub" ] || { echo "garage node key missing" >&2; exit 1; }
+          install -d -m 0750 -g secrets ${cliDir} ${cliDir}/meta
+          install -m 0440 -g secrets "$src/node_key" "$src/node_key.pub" ${cliDir}/meta/
+        '';
+        path = [ pkgs.coreutils ];
+      };
 
       environment.systemPackages = [ bootstrap ];
 
