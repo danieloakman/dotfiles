@@ -12,6 +12,13 @@ in
   options.my.programs.bun-scripts = {
     enable = lib.mkEnableOption "Enable the bun-scripts package";
 
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = bunScriptsPackage;
+      readOnly = true;
+      description = "The built bun-scripts package, for modules that run its CLIs from systemd units.";
+    };
+
     enable-agent-skill = lib.mkEnableOption ''
       Install the gmail-api, gtasks-api, gcal-api, weather, and zoho skills for AI agents (via my.programs.agents)
     '' // {

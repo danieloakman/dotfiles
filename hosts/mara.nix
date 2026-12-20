@@ -40,6 +40,8 @@ in
         # Tailscale MagicDNS — clients (akatosh, phone) dial this, not localhost.
         pairing-address = "mara.dinosaur-crocodile.ts.net";
       };
+      # JSON bot status for the phone widget: https://mara.dinosaur-crocodile.ts.net/orca-status.json (tailnet only).
+      orca.status-feed.enable = true;
       herdr = {
         enable = false;
         collie = {
