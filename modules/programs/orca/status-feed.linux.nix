@@ -1,6 +1,9 @@
 # Read-only JSON status feed of Orca bots for a phone Home screen widget.
 # A user timer rewrites the file; `tailscale serve` publishes it on the host's
 # existing tailnet-only :443 as /orca-status.json (never Funnel).
+# With `base-url` set, each bot also gets a static bounce page at
+# <base-url>/open/<id>/ that redirects to orca://bot/<id>: phone widgets can only
+# open https links, so the feed's `link` points at the page instead of the deep link.
 { config, lib, pkgs, env, ... }:
 let
   cfg = config.my.programs.orca.status-feed;
@@ -9,6 +12,10 @@ let
   orcaBin = lib.getExe' config.my.programs.orca.package "orca";
   userData = "${env.home}/.config/orca";
   outFile = "${env.home}/.local/state/orca-status-feed/orca-status.json";
+  openDir = "${env.home}/.local/state/orca-status-feed/open";
+  withOpen = cfg.base-url != null;
+  openArgs = lib.optionalString withOpen
+    "--link-base ${lib.escapeShellArg "${cfg.base-url}${cfg.open-path}"} --open-dir ${lib.escapeShellArg openDir}";
 in
 {
   options.my.programs.orca.status-feed = {
@@ -19,7 +26,7 @@ in
 
     interval = lib.mkOption {
       type = lib.types.str;
-      default = "60s";
+      default = "5min";
       description = "How often the feed file is regenerated (systemd time span).";
     };
 
@@ -27,6 +34,23 @@ in
       type = lib.types.str;
       default = "/orca-status.json";
       description = "URL path on the host's tailscale serve :443 handler.";
+    };
+
+    base-url = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "https://mara.dinosaur-crocodile.ts.net";
+      description = ''
+        https origin that tailscale serve publishes on (tailnet only). When set,
+        the feed links each bot to a bounce page under `open-path` that opens the
+        Orca app, instead of the orca:// deep link (which a widget cannot open).
+      '';
+    };
+
+    open-path = lib.mkOption {
+      type = lib.types.str;
+      default = "/open";
+      description = "URL path of the bounce pages on the tailscale serve :443 handler (used with base-url).";
     };
   };
 
@@ -47,7 +71,7 @@ in
           Type = "oneshot";
           Environment = [ "ORCA_USER_DATA_PATH=${userData}" ];
           # Failure leaves the last good file in place (atomic rename on success only).
-          ExecStart = "${feed} --out ${outFile} --orca ${orcaBin}";
+          ExecStart = "${feed} --out ${outFile} --orca ${orcaBin} ${openArgs}";
         };
       };
 
@@ -69,7 +93,7 @@ in
       after = [ "tailscaled.service" "tailscale-serve.service" ];
       wants = [ "tailscaled.service" ];
       wantedBy = [ "multi-user.target" ];
-      restartTriggers = [ cfg.path ];
+      restartTriggers = [ cfg.path cfg.open-path (toString withOpen) ];
       # Retry until tailscaled is up instead of staying failed until reboot.
       unitConfig.StartLimitIntervalSec = 0;
       serviceConfig = {
@@ -94,6 +118,10 @@ in
           ${pkgs.coreutils}/bin/chmod 644 ${lib.escapeShellArg outFile}
         fi
         ${ts} serve --bg --https=443 --set-path=${lib.escapeShellArg cfg.path} ${lib.escapeShellArg outFile}
+      '' + lib.optionalString withOpen ''
+        # Bounce pages (one static dir per bot id, written by the feed timer).
+        ${pkgs.coreutils}/bin/install -d -o ${env.user} -m 755 ${lib.escapeShellArg openDir}
+        ${ts} serve --bg --https=443 --set-path=${lib.escapeShellArg cfg.open-path} ${lib.escapeShellArg openDir}
       '';
     };
   };
