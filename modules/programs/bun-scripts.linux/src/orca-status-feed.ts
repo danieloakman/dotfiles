@@ -1,6 +1,6 @@
 #! bun
 import { execFile } from 'child_process';
-import { chmodSync, mkdirSync, renameSync, writeFileSync } from 'fs';
+import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'fs';
 import meow from 'meow';
 import { dirname, join } from 'path';
 import { promisify } from 'util';
@@ -86,7 +86,7 @@ export function countSummary(counts: Record<string, number>): string {
 function finish(bot: BotInput, status: BotStatus, detail: string): FeedBot {
 	return {
 		id: bot.id,
-		name: truncate(bot.name, NAME_MAX),
+		name: truncate(scrub(bot.name), NAME_MAX),
 		status,
 		detail: truncate(scrub(detail), DETAIL_MAX),
 		link: `orca://bot/${bot.id}`
@@ -129,9 +129,14 @@ export function buildFeed(bots: BotInput[], now = new Date()): Feed {
 export function writeAtomic(path: string, data: string): void {
 	mkdirSync(dirname(path), { recursive: true });
 	const tmp = join(dirname(path), `.${process.pid}.tmp`);
-	writeFileSync(tmp, data);
-	chmodSync(tmp, 0o644);
-	renameSync(tmp, path);
+	try {
+		writeFileSync(tmp, data);
+		chmodSync(tmp, 0o644);
+		renameSync(tmp, path);
+	} catch (e) {
+		rmSync(tmp, { force: true });
+		throw e;
+	}
 }
 
 async function orcaJson(bin: string, args: string[]): Promise<any> {
@@ -164,8 +169,8 @@ export async function collect(bin: string): Promise<BotInput[]> {
 	return Promise.all(
 		bots.map(async (b: { id: string; name: string }): Promise<BotInput> => {
 			const [items, work] = await Promise.all([
-				settle(() => orcaJson(bin, ['bot', 'item', 'list', '--bot', b.name])),
-				settle(() => orcaJson(bin, ['bot', 'work', 'list', '--bot', b.name]))
+				settle(() => orcaJson(bin, ['bot', 'item', 'list', '--bot', b.id])),
+				settle(() => orcaJson(bin, ['bot', 'work', 'list', '--bot', b.id]))
 			]);
 			const openItems: ItemInfo[] | null = items
 				? items.items.map((i: any) => ({ title: String(i.title ?? ''), status: String(i.status) }))
@@ -173,7 +178,7 @@ export async function collect(bin: string): Promise<BotInput[]> {
 			let lastItem: ItemInfo | null = null;
 			if (openItems?.length === 0) {
 				const all = await settle(() =>
-					orcaJson(bin, ['bot', 'item', 'list', '--bot', b.name, '--all', '--limit', '1'])
+					orcaJson(bin, ['bot', 'item', 'list', '--bot', b.id, '--all', '--limit', '1'])
 				);
 				const i = all?.items?.[0];
 				if (i) lastItem = { title: String(i.title ?? ''), status: String(i.status) };

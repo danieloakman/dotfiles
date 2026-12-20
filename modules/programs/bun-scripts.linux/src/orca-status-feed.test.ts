@@ -1,5 +1,5 @@
 import { describe, expect, test as it } from 'bun:test';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -81,7 +81,7 @@ describe('mapBot', () => {
 	it('truncates name and detail', () => {
 		const bot = mapBot(
 			base({
-				name: 'N'.repeat(40),
+				name: 'Name '.repeat(8),
 				openItems: [{ title: 'word '.repeat(40), status: 'in_progress' }]
 			}),
 			NOW
@@ -97,6 +97,12 @@ describe('scrub / truncate', () => {
 		expect(out).not.toMatch(/orca:\/\/|https?:|ghp_/);
 	});
 
+	it('scrubs bot names before publishing', () => {
+		const bot = mapBot(base({ name: 'orca://pair?code=abc123' }), NOW);
+		expect(bot.name).toBe('[link]');
+		expect(JSON.stringify(bot)).not.toContain('pair');
+	});
+
 	it('truncate flattens whitespace', () => {
 		expect(truncate('a\n b', 10)).toBe('a b');
 	});
@@ -107,6 +113,17 @@ describe('buildFeed / writeAtomic', () => {
 		const feed = buildFeed([base()], new Date(NOW));
 		expect(feed.updated).toBe('2026-12-21T12:00:00.000Z');
 		expect(feed.bots).toHaveLength(1);
+	});
+
+	it('removes the temp file when the rename fails', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'osf-'));
+		try {
+			mkdirSync(join(dir, 'target'));
+			expect(() => writeAtomic(join(dir, 'target'), 'x')).toThrow();
+			expect(readdirSync(dir)).toEqual(['target']);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 
 	it('writes atomically without leaving temp files', () => {

@@ -70,9 +70,13 @@ in
       wants = [ "tailscaled.service" ];
       wantedBy = [ "multi-user.target" ];
       restartTriggers = [ cfg.path ];
+      # Retry until tailscaled is up instead of staying failed until reboot.
+      unitConfig.StartLimitIntervalSec = 0;
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        Restart = "on-failure";
+        RestartSec = "15s";
       };
       script = ''
         # tailscaled may not be connected yet at boot; wait up to 2 minutes.
@@ -80,10 +84,12 @@ in
           ${ts} status --json 2>/dev/null | ${lib.getExe pkgs.gnugrep} -q '"BackendState": "Running"' && break
           sleep 2
         done
+        # Fail loudly (systemd retries) rather than serving nothing silently.
+        ${ts} status --json 2>/dev/null | ${lib.getExe pkgs.gnugrep} -q '"BackendState": "Running"'
         # Seed a placeholder so the served path exists before the first timer run.
         ${pkgs.coreutils}/bin/install -d -o ${env.user} -m 755 ${lib.escapeShellArg (builtins.dirOf outFile)}
         if [ ! -e ${lib.escapeShellArg outFile} ]; then
-          printf '{"updated":null,"bots":[]}\n' > ${lib.escapeShellArg outFile}
+          printf '{"updated":"%s","bots":[]}\n' "$(${pkgs.coreutils}/bin/date -u +%Y-%m-%dT%H:%M:%S.000Z)" > ${lib.escapeShellArg outFile}
           ${pkgs.coreutils}/bin/chown ${env.user} ${lib.escapeShellArg outFile}
           ${pkgs.coreutils}/bin/chmod 644 ${lib.escapeShellArg outFile}
         fi
