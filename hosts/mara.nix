@@ -88,7 +88,7 @@ in
         useLocally = true;
       };
       cockpit = let port = 19090; in {
-        enable = true;
+        enable = false;
         inherit port;
         allowed-origins = [
           "https://mara-cockpit.dinosaur-crocodile.ts.net"
