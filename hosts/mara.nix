@@ -97,6 +97,8 @@ in
         ];
       };
       docker.enable = true;
+      # Dev S3 for grid-preview stress tests. Funnel (public) is off until enabled; see modules/services/garage.md.
+      garage.enable = true;
       # glances.enable = true;
       headroom.enable = true;
       homepage = let port = 9092; in {
