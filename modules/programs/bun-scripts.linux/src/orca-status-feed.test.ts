@@ -3,7 +3,17 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import { type BotInput, buildFeed, mapBot, scrub, truncate, writeAtomic } from './orca-status-feed';
+import {
+	type BotInput,
+	botLink,
+	buildFeed,
+	mapBot,
+	renderOpenPage,
+	scrub,
+	truncate,
+	writeAtomic,
+	writeOpenPages
+} from './orca-status-feed';
 
 const NOW = Date.UTC(2026, 11, 21, 12, 0, 0);
 
@@ -134,6 +144,43 @@ describe('buildFeed / writeAtomic', () => {
 			writeAtomic(file, '{"a":2}');
 			expect(readFileSync(file, 'utf8')).toBe('{"a":2}');
 			expect(readdirSync(join(dir, 'sub'))).toEqual(['feed.json']);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('https open links', () => {
+	it('keeps the orca:// link without a link base', () => {
+		expect(botLink('bot-1')).toBe('orca://bot/bot-1');
+	});
+
+	it('links to the bounce page with a link base, trailing slash tolerated', () => {
+		expect(botLink('bot-1', 'https://h.ts.net/open')).toBe('https://h.ts.net/open/bot-1/');
+		expect(botLink('bot-1', 'https://h.ts.net/open/')).toBe('https://h.ts.net/open/bot-1/');
+		expect(mapBot(base(), NOW, 'https://h.ts.net/open').link).toBe('https://h.ts.net/open/bot-1/');
+	});
+
+	it('falls back to orca:// for ids that are not path safe', () => {
+		expect(botLink('../x', 'https://h.ts.net/open')).toBe('orca://bot/../x');
+		expect(() => renderOpenPage('../x')).toThrow();
+	});
+
+	it('bounce page holds only the deep link', () => {
+		const html = renderOpenPage('eeed1198-ee9d');
+		expect(html).toContain('href="orca://bot/eeed1198-ee9d"');
+		expect(html).not.toMatch(/https?:/);
+	});
+
+	it('writes pages per bot and removes pages of bots that are gone', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'osf-'));
+		try {
+			const open = join(dir, 'open');
+			writeOpenPages(open, [{ id: 'a' }, { id: 'b' }, { id: '../evil' }]);
+			expect(readdirSync(open).sort()).toEqual(['a', 'b']);
+			expect(readFileSync(join(open, 'a', 'index.html'), 'utf8')).toContain('orca://bot/a');
+			writeOpenPages(open, [{ id: 'b' }]);
+			expect(readdirSync(open)).toEqual(['b']);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

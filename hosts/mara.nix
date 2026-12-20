@@ -41,7 +41,11 @@ in
         pairing-address = "mara.dinosaur-crocodile.ts.net";
       };
       # JSON bot status for the phone widget: https://mara.dinosaur-crocodile.ts.net/orca-status.json (tailnet only).
-      orca.status-feed.enable = true;
+      orca.status-feed = {
+        enable = true;
+        # Feed links open https bounce pages (/open/<id>/) that redirect to orca://bot/<id>.
+        base-url = "https://mara.dinosaur-crocodile.ts.net";
+      };
       herdr = {
         enable = false;
         collie = {
