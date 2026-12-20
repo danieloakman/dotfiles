@@ -342,6 +342,27 @@ const common = {
 	tz: { type: 'string', default: '' }
 } as const;
 
+const dryFlag = {
+	dryRun: { type: 'boolean', shortFlag: 'n', default: false }
+} as const;
+
+/** Run a mutating gws call, or with --dry-run print the request and make no call. */
+async function mutate<S extends z.ZodType>(
+	dry: boolean,
+	json: boolean,
+	args: string[],
+	schema: S,
+	preview: Record<string, unknown>
+): Promise<z.infer<S> | undefined> {
+	if (!dry) return gwsJson(args, schema);
+	console.log(
+		json
+			? JSON.stringify({ dryRun: true, ...preview })
+			: `Dry run (no API call made):\n${JSON.stringify(preview, null, 2)}`
+	);
+	return undefined;
+}
+
 const rangeFlags = {
 	from: { type: 'string', default: '' },
 	to: { type: 'string', default: '' },
@@ -503,7 +524,12 @@ Usage
 
 Lists calendars: id, title, role (primary marked *).
 		`.trimStart(),
-		{ importMeta: import.meta, argv, flags: { ...helpFlag, json: common.json } }
+		{
+			importMeta: import.meta,
+			argv,
+			allowUnknownFlags: false,
+			flags: { ...helpFlag, json: common.json }
+		}
 	);
 	if (flags.help) showHelp(0);
 	await wrap('Calendars', async () => {
@@ -549,6 +575,7 @@ Options
 		{
 			importMeta: import.meta,
 			argv,
+			allowUnknownFlags: false,
 			flags: {
 				...common,
 				...rangeFlags,
@@ -598,6 +625,7 @@ Options
 		{
 			importMeta: import.meta,
 			argv,
+			allowUnknownFlags: false,
 			flags: {
 				...common,
 				...rangeFlags,
@@ -642,7 +670,7 @@ Usage
 
 Adds description, attendees (email:y|n|m|?), meet link, recurrence.
 		`.trimStart(),
-		{ importMeta: import.meta, argv, flags: common }
+		{ importMeta: import.meta, argv, allowUnknownFlags: false, flags: common }
 	);
 	if (flags.help) showHelp(0);
 	useTz(flags.tz);
@@ -677,12 +705,14 @@ Options
   --rrule <RRULE>        Raw recurrence rule instead of --repeat
   --meet                 Add a Google Meet link
   --no-notify            Do not email attendees
+  --dry-run, -n          Print the request; create nothing
   --tz <iana>  --json, -j
 		`.trimStart(),
 		{
 			importMeta: import.meta,
 			argv,
-			flags: { ...common, ...timeFlags, ...detailFlags }
+			allowUnknownFlags: false,
+			flags: { ...common, ...timeFlags, ...detailFlags, ...dryFlag }
 		}
 	);
 	if (flags.help) showHelp(0);
@@ -709,24 +739,28 @@ Options
 					conferenceSolutionKey: { type: 'hangoutsMeet' }
 				}
 			};
-		const e = await gwsJson(
+		const params = {
+			calendarId: cal,
+			sendUpdates: flags.notify ? 'all' : 'none',
+			...(flags.meet && { conferenceDataVersion: 1 }),
+			fields: GET_FIELDS
+		};
+		const e = await mutate(
+			flags.dryRun,
+			flags.json,
 			[
 				'calendar',
 				'events',
 				'insert',
 				'--params',
-				JSON.stringify({
-					calendarId: cal,
-					sendUpdates: flags.notify ? 'all' : 'none',
-					...(flags.meet && { conferenceDataVersion: 1 }),
-					fields: GET_FIELDS
-				}),
+				JSON.stringify(params),
 				'--json',
 				JSON.stringify(body)
 			],
-			eventSchema
+			eventSchema,
+			{ wouldInsert: { params, body } }
 		);
-		printOne(toOut(e, false, undefined, true), flags.json);
+		if (e) printOne(toOut(e, false, undefined, true), flags.json);
 	});
 }
 
@@ -734,7 +768,7 @@ async function runQuick(argv: string[]) {
 	const { flags, input, showHelp } = meow(
 		`
 Usage
-  $ gcal-api quick <text...> [--cal <cal>] [--no-notify] [-j]
+  $ gcal-api quick <text...> [--cal <cal>] [--no-notify] [--dry-run] [-j]
 
 Natural-language create, e.g. "Lunch with Sam tomorrow 12-1pm".
 Parsed by Google (account tz); check the printed result.
@@ -742,7 +776,8 @@ Parsed by Google (account tz); check the printed result.
 		{
 			importMeta: import.meta,
 			argv,
-			flags: { ...common, notify: detailFlags.notify }
+			allowUnknownFlags: false,
+			flags: { ...common, ...dryFlag, notify: detailFlags.notify }
 		}
 	);
 	if (flags.help) showHelp(0);
@@ -754,22 +789,20 @@ Parsed by Google (account tz); check the printed result.
 	}
 	await wrap('Quick', async () => {
 		const cal = await resolveCal(flags.cal);
-		const e = await gwsJson(
-			[
-				'calendar',
-				'events',
-				'quickAdd',
-				'--params',
-				JSON.stringify({
-					calendarId: cal,
-					text,
-					sendUpdates: flags.notify ? 'all' : 'none',
-					fields: GET_FIELDS
-				})
-			],
-			eventSchema
+		const params = {
+			calendarId: cal,
+			text,
+			sendUpdates: flags.notify ? 'all' : 'none',
+			fields: GET_FIELDS
+		};
+		const e = await mutate(
+			flags.dryRun,
+			flags.json,
+			['calendar', 'events', 'quickAdd', '--params', JSON.stringify(params)],
+			eventSchema,
+			{ wouldQuickAdd: { params } }
 		);
-		printOne(toOut(e, false, undefined, true), flags.json);
+		if (e) printOne(toOut(e, false, undefined, true), flags.json);
 	});
 }
 
@@ -793,15 +826,18 @@ Options
   --reminder <min>              Replace reminders ("none" clears)
   --repeat/--count/--until/--rrule  Set recurrence (on a series master)
   --notify  Email attendees of the change (default: no)
+  --dry-run, -n  Print the patch; change nothing (may still read the event)
   --tz <iana>  --json, -j
 		`.trimStart(),
 		{
 			importMeta: import.meta,
 			argv,
+			allowUnknownFlags: false,
 			flags: {
 				...common,
 				...timeFlags,
 				...detailFlags,
+				...dryFlag,
 				notify: { type: 'boolean', default: false },
 				title: { type: 'string', default: '' },
 				clearLocation: { type: 'boolean', default: false },
@@ -880,24 +916,28 @@ Options
 		}
 		if (!Object.keys(body).length)
 			throw new Error('Nothing to change (use --title/--start/--location/--attendee/...)');
-		const e = await gwsJson(
+		const params = {
+			calendarId: cal,
+			eventId: id,
+			sendUpdates: flags.notify ? 'all' : 'none',
+			fields: GET_FIELDS
+		};
+		const e = await mutate(
+			flags.dryRun,
+			flags.json,
 			[
 				'calendar',
 				'events',
 				'patch',
 				'--params',
-				JSON.stringify({
-					calendarId: cal,
-					eventId: id,
-					sendUpdates: flags.notify ? 'all' : 'none',
-					fields: GET_FIELDS
-				}),
+				JSON.stringify(params),
 				'--json',
 				JSON.stringify(body)
 			],
-			eventSchema
+			eventSchema,
+			{ wouldPatch: { params, body } }
 		);
-		printOne(toOut(e, false, undefined, true), flags.json);
+		if (e) printOne(toOut(e, false, undefined, true), flags.json);
 	});
 }
 
@@ -914,15 +954,17 @@ async function runDelete(argv: string[]) {
 	const { flags, input, showHelp } = meow(
 		`
 Usage
-  $ gcal-api delete <id> --yes [--cal <cal>] [--notify]
+  $ gcal-api delete <id> --yes [--cal <cal>] [--notify] [--dry-run]
 
 On a recurring instance id, deletes that instance only.
 		`.trimStart(),
 		{
 			importMeta: import.meta,
 			argv,
+			allowUnknownFlags: false,
 			flags: {
 				...common,
+				...dryFlag,
 				notify: { type: 'boolean', default: false },
 				yes: { type: 'boolean', shortFlag: 'y', default: false }
 			}
@@ -934,23 +976,22 @@ On a recurring instance id, deletes that instance only.
 		showHelp(1);
 		exit('Provide event id');
 	}
-	requireYes(flags.yes, 'delete event');
+	if (!flags.dryRun) requireYes(flags.yes, 'delete event');
 	await wrap('Delete', async () => {
 		const cal = await resolveCal(flags.cal);
-		await gwsJson(
-			[
-				'calendar',
-				'events',
-				'delete',
-				'--params',
-				JSON.stringify({
-					calendarId: cal,
-					eventId: id,
-					sendUpdates: flags.notify ? 'all' : 'none'
-				})
-			],
-			z.unknown()
+		const params = {
+			calendarId: cal,
+			eventId: id,
+			sendUpdates: flags.notify ? 'all' : 'none'
+		};
+		await mutate(
+			flags.dryRun,
+			flags.json,
+			['calendar', 'events', 'delete', '--params', JSON.stringify(params)],
+			z.unknown(),
+			{ wouldDelete: { params } }
 		);
+		if (flags.dryRun) return;
 		out({ deleted: id }, flags.json, `Deleted ${id}`);
 	});
 }
@@ -971,6 +1012,7 @@ Options
 		{
 			importMeta: import.meta,
 			argv,
+			allowUnknownFlags: false,
 			flags: { ...common, ...rangeFlags, allCals: { type: 'boolean', default: false } }
 		}
 	);
@@ -1064,7 +1106,7 @@ Reads
   get <id>                   One event incl. description/attendees
   free                       Merged busy blocks
 
-Writes
+Writes (all take --dry-run: print the request, change nothing)
   add <title...>             Create (--start --end/--dur --all-day --attendee ...)
   quick <text...>            Natural-language create
   edit <id>                  Patch (--title --start --location --attendee ...)
