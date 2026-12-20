@@ -15,6 +15,18 @@ let
   # Client config for the `garage` CLI: same cluster, but node_key is read from
   # cliDir (the daemon's metadata_dir is DynamicUser-private under /var/lib/private).
   cliConfig = toml.generate "garage-cli.toml" (serverSettings // { metadata_dir = "${cliDir}/meta"; });
+  # DynamicUser StateDirectory: /var/lib/<x> is a symlink into /var/lib/private/<x>.
+  daemonMeta = "/var/lib/private/" + lib.removePrefix "/var/lib/" serverSettings.metadata_dir;
+  cliKeyScript = ''
+    src=${daemonMeta}
+    for _ in $(seq 30); do
+      [ -s "$src/node_key" ] && [ -s "$src/node_key.pub" ] && break
+      sleep 1
+    done
+    [ -s "$src/node_key.pub" ] || { echo "garage node key missing" >&2; exit 1; }
+    install -d -m 0750 -g secrets ${cliDir} ${cliDir}/meta
+    install -m 0440 -g secrets "$src/node_key" "$src/node_key.pub" ${cliDir}/meta/
+  '';
 
   bootstrap = pkgs.writeShellApplication {
     name = "garage-dev-bootstrap";
@@ -179,7 +191,10 @@ in
         description = "Publish Garage node key for the group-readable CLI config";
         after = [ "garage.service" ];
         bindsTo = [ "garage.service" ];
-        wantedBy = [ "garage.service" ];
+        # multi-user.target too: a switch with garage already running does not
+        # start units wanted only by garage.service.
+        wantedBy = [ "garage.service" "multi-user.target" ];
+        restartTriggers = [ cliKeyScript cliConfig ];
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
@@ -188,20 +203,21 @@ in
           RuntimeDirectoryMode = "0750";
           RuntimeDirectoryPreserve = true;
         };
-        script = ''
-          src=/var/lib/private/garage/meta
-          for _ in $(seq 30); do
-            [ -s "$src/node_key" ] && [ -s "$src/node_key.pub" ] && break
-            sleep 1
-          done
-          [ -s "$src/node_key.pub" ] || { echo "garage node key missing" >&2; exit 1; }
-          install -d -m 0750 -g secrets ${cliDir} ${cliDir}/meta
-          install -m 0440 -g secrets "$src/node_key" "$src/node_key.pub" ${cliDir}/meta/
-        '';
+        script = cliKeyScript;
         path = [ pkgs.coreutils ];
       };
 
-      environment.systemPackages = [ bootstrap ];
+      # Shadow the stock wrapper so the CLI config applies even where the
+      # GARAGE_CONFIG_FILE login env is missing (existing shells, sudo, cron).
+      environment.systemPackages = [
+        bootstrap
+        (lib.hiPrio (pkgs.writeShellScriptBin "garage" ''
+          export GARAGE_CONFIG_FILE="''${GARAGE_CONFIG_FILE:-${cliConfig}}"
+          set -a
+          [ -f ${lib.escapeShellArg config.services.garage.environmentFile} ] && . ${lib.escapeShellArg config.services.garage.environmentFile}
+          exec ${lib.getExe config.services.garage.package} "$@"
+        ''))
+      ];
 
       my.services.appctl.services.garage = {
         description = "Garage S3 (dev)";

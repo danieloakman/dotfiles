@@ -14,7 +14,9 @@ The daemon runs as a DynamicUser, so `/var/lib/garage` is unreadable to the logi
 stock `garage` wrapper fails with "Unable to read node key". `garage-cli-key.service` (root) copies
 `node_key{,.pub}` to `/run/garage-cli/meta` (group `secrets`, 0440) and `GARAGE_CONFIG_FILE` points
 at a client config using that dir. Same privilege as the RPC secret already readable by `secrets`.
-New login session needed for the env var; `garage-dev-bootstrap` sets it itself.
+The `garage` wrapper defaults `GARAGE_CONFIG_FILE` itself. Group `secrets` membership only applies to
+new login sessions: an existing shell started before it was granted gets EACCES on `garage.env`
+until re-login. `garage-dev-bootstrap` sets the config itself.
 
 ## Bootstrap (after the first switch)
 
