@@ -1,9 +1,5 @@
 import { describe, expect, test as it } from 'bun:test';
-import {
-	collectAttachments,
-	decodeGmailBase64,
-	resolveDownloadPath
-} from './email';
+import { collectAttachments, decodeGmailBase64, resolveDownloadPath } from './email';
 
 describe('collectAttachments', () => {
 	it('walks nested parts and marks inline', () => {

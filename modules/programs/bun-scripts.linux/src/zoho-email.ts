@@ -274,8 +274,7 @@ Reports whether the free plan / current token allows Mail REST access.
 		const count = Array.isArray(folders) ? folders.length : undefined;
 		result.folders = { ok: true, status: foldRes.status, count };
 		result.verdict = 'ok';
-		result.note =
-			'Mail REST probe OK (accounts + folders). Draft verified; send unexercised.';
+		result.note = 'Mail REST probe OK (accounts + folders). Draft verified; send unexercised.';
 	} catch (err) {
 		result.accounts = {
 			ok: false,

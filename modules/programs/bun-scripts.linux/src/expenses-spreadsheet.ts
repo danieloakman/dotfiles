@@ -116,9 +116,7 @@ function resolveDate(raw?: string): string {
 		const parsed = dayjs(input, format, true);
 		if (parsed.isValid()) return formatSheetDate(parsed);
 	}
-	exit(
-		`Invalid --date "${input}". Use YYYY-MM-DD or D/M/YYYY (e.g. 2026-10-28 or 28/10/2026).`
-	);
+	exit(`Invalid --date "${input}". Use YYYY-MM-DD or D/M/YYYY (e.g. 2026-10-28 or 28/10/2026).`);
 }
 
 async function fetchRows(): Promise<Cell[][]> {
