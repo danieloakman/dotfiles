@@ -116,7 +116,7 @@ let
       fi
 
       human="$(df -hP / | awk 'NR==2 { printf "%s used of %s, %s free", $3, $2, $4 }')"
-      if ! "$msgbin" --to daniel --from mara --subject "Mara disk" "/ is ''${use}% full (''${human})."; then
+      if ! "$msgbin" --to darrow --from mara --subject "Mara disk" "/ is ''${use}% full (''${human})."; then
         echo "msg-grokbot failed" >&2
         exit 1
       fi
@@ -128,7 +128,7 @@ in
   options.my.services.disk-guard = {
     enable = lib.mkEnableOption ''
       Weekly user timer that prunes regenerable dev caches, and an hourly
-      timer that messages Daniel when / is at or above usageThresholdPercent.
+      timer that messages Darrow (for Daniel) when / is at or above usageThresholdPercent.
     '';
 
     usageThresholdPercent = lib.mkOption {
