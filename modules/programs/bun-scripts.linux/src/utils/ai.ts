@@ -19,9 +19,9 @@ export const getBestCodingModelId = once(async () => {
 });
 
 export const getBiggestParameterModelId = once(async () => {
-	const { data} = await listModels();
+	const { data } = await listModels();
 	return data[0]?.id ?? raise('No models found');
-})
+});
 
 export function prompt(model: string, input: Exclude<AIInput, string>) {
 	return llamaSwap.chat.completions.create({

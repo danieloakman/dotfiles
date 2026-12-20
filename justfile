@@ -15,7 +15,35 @@ lint:
 
 # Shellcheck plus hook/CI behaviour (needs shellcheck, git, awk on PATH).
 test-git-hooks:
-    bash .github/actions/no-ai-attribution/test.sh
+    nix shell nixpkgs#shellcheck nixpkgs#gawk -c bash .github/actions/no-ai-attribution/test.sh
+
+# bash -n + shellcheck (errors only; warnings pre-exist in telegram-bots, unused-bins) over tracked *.sh.
+check-scripts:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mapfile -t files < <(git ls-files '*.sh')
+    for f in "${files[@]}"; do bash -n "$f"; done
+    nix shell nixpkgs#shellcheck -c shellcheck --shell=bash -S error -x "${files[@]}"
+    echo "${#files[@]} shell scripts OK"
+
+# Cheap-tier check: fmt + lint + shell scripts + eval of one host (default mara).
+check-fast host="mara": fmt-check lint check-scripts (check-host host)
+
+# bun-scripts: prettier check + bun test (skips ai.test.ts, which calls a live API).
+check-ts:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd '{{ repo }}/modules/programs/bun-scripts.linux'
+    nix shell nixpkgs#bun -c bash -euc '
+      bun install --frozen-lockfile
+      bun --bun run lint
+      bun test --path-ignore-patterns "**/ai.test.ts"
+    '
+
+# Build the flake `checks` outputs (bun-scripts package, opencode-cursor-proxy).
+[linux]
+check-flake-checks:
+    nix build --no-link .#checks.x86_64-linux.bun-scripts .#checks.x86_64-linux.opencode-cursor-proxy
 
 edit-secrets:
     nix shell 'nixpkgs#sops' -c sops '{{ repo }}/secrets/secrets.yaml'
@@ -145,8 +173,12 @@ check-hosts:
 browser-login:
     playwright-browser-login
 
-# What CI runs locally for this platform (fmt + lint + all host evals).
-ci: fmt-check lint check-hosts
+# What CI runs locally for this platform. ci.yml calls these same recipes.
+[linux]
+ci: fmt-check lint test-git-hooks check-scripts check-ts check-flake-checks check-hosts check-vuln-monitor
+
+[macos]
+ci: fmt-check lint test-git-hooks check-scripts check-hosts
 
 # Fetch all tack pins and rewrite .tack/pins.lock.json (replaces flake.lock).
 update:

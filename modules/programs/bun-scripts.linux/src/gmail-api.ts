@@ -104,9 +104,7 @@ function pickLine(lines: string): Promise<string> {
 }
 
 async function pickSummary(messages: EmailSummary[]): Promise<EmailSummary> {
-	const lines = messages
-		.map((m, i) => `${i + 1}. ${m.date}  ${m.from}  ${m.subject}`)
-		.join('\n');
+	const lines = messages.map((m, i) => `${i + 1}. ${m.date}  ${m.from}  ${m.subject}`).join('\n');
 	const selected = await pickLine(lines);
 	if (!selected) exit('No message selected');
 	const index = Number.parseInt(selected, 10) - 1;
@@ -160,9 +158,7 @@ Examples
 	try {
 		const message = await emailClient.getEmail(id);
 		if (flags.json) {
-			console.log(
-				JSON.stringify(toJsonRead(message, { html: flags.html, full: flags.full }))
-			);
+			console.log(JSON.stringify(toJsonRead(message, { html: flags.html, full: flags.full })));
 		} else printMessage(message);
 	} catch (err) {
 		exit(`Read failed: ${err instanceof Error ? err.message : err}`);
@@ -192,10 +188,7 @@ function printAttachments(attachments: EmailAttachment[]) {
 	}
 }
 
-function matchAttachment(
-	attachments: EmailAttachment[],
-	selector: string
-): EmailAttachment {
+function matchAttachment(attachments: EmailAttachment[], selector: string): EmailAttachment {
 	const byId = attachments.find((a) => a.id === selector);
 	if (byId) return byId;
 	const exact = attachments.filter((a) => a.filename === selector);
@@ -208,9 +201,7 @@ function matchAttachment(
 	);
 	if (loose.length === 1) return loose[0]!;
 	if (loose.length > 1) {
-		exit(
-			`Ambiguous attachment "${selector}" matched: ${loose.map((a) => a.filename).join(', ')}`
-		);
+		exit(`Ambiguous attachment "${selector}" matched: ${loose.map((a) => a.filename).join(', ')}`);
 	}
 	exit(`No attachment matching "${selector}"`);
 }
@@ -320,9 +311,7 @@ Examples
 						? matchAttachment(attachments, selector)
 						: attachments.length === 1
 							? attachments[0]!
-							: exit(
-									`Message has ${attachments.length} attachments; pass a filename/id or --all`
-								)
+							: exit(`Message has ${attachments.length} attachments; pass a filename/id or --all`)
 				];
 
 		const outFlag = flags.output.trim();

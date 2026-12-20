@@ -16,9 +16,21 @@ jobs:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@main
       - name: Format and lint
-        run: nix shell nixpkgs#just nixpkgs#nixpkgs-fmt nixpkgs#statix -c just fmt-check lint
+        run: nix shell nixpkgs#just nixpkgs#nixpkgs-fmt -c just fmt-check lint
+      - name: Shell scripts
+        run: nix shell nixpkgs#just -c just check-scripts
       - name: Attribution hook tests
-        run: nix shell nixpkgs#shellcheck nixpkgs#gawk -c bash .github/actions/no-ai-attribution/test.sh
+        run: nix shell nixpkgs#just -c just test-git-hooks
+
+  bun-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@main
+      - name: Prettier and bun test
+        run: nix shell nixpkgs#just -c just check-ts
+      - name: Flake checks (build)
+        run: nix shell nixpkgs#just -c just check-flake-checks
 
   nix-linux:
     name: nix-linux (${{ matrix.host }})

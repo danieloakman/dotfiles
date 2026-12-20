@@ -138,16 +138,7 @@ async function addWorktree(
 }
 
 async function herdrCreateWorktree(targetPath: string, branch: string, cwd: string): Promise<void> {
-	const args = [
-		'worktree',
-		'create',
-		'--cwd',
-		cwd,
-		'--branch',
-		branch,
-		'--path',
-		targetPath
-	];
+	const args = ['worktree', 'create', '--cwd', cwd, '--branch', branch, '--path', targetPath];
 	vlog(`$ herdr ${args.join(' ')}`);
 	const proc = Bun.spawn(['herdr', ...args], {
 		stdout: 'pipe',

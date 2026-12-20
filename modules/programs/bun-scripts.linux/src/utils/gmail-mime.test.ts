@@ -243,7 +243,7 @@ describe('review fixes', () => {
 		expect(m).toContain('Content-Disposition: inline');
 	});
 	it('rejects add/remove label clashes', async () => {
-		const f = { ...noFlags, archive: true, addLabel: ['INBOX'] };
+		const f = { ...noFlags, spam: true, unarchive: true };
 		await expect(labelDelta(f)).rejects.toThrow('Conflicting');
 	});
 	it('parses --no-quote / --no-original-attachments (meow quote=false)', () => {

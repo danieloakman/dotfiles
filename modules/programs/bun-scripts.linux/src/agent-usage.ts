@@ -335,7 +335,7 @@ function printTable(results: ProviderUsage[]) {
 			if (k === 'limits' || v == null) continue;
 			const val =
 				typeof v === 'string' && ISO_RE.test(v)
-					? `${fmtLocal(v)}${Date.parse(v) > Date.now() ? until(v) : ""}`
+					? `${fmtLocal(v)}${Date.parse(v) > Date.now() ? until(v) : ''}`
 					: typeof v === 'object'
 						? JSON.stringify(v)
 						: v;

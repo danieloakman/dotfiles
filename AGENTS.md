@@ -9,20 +9,31 @@
 
 ## Checks
 
-CI evaluates every host. Run these locally before committing or opening a PR only for larger changes (multi-file, shared modules, flake inputs, or multi-host). Small changes rely on CI:
+CI evaluates every host and calls `just` recipes (`just ci` runs the same set locally; the workflow does not re-list steps).
 
-- Single-host changes: `just check-host`
-- Flake-wide / multi-host changes: `just check`
+- No dev shell at the repo root: skip `direnv allow` / `direnv exec`. `just`, `nix`, `statix`, `nixpkgs-fmt` are on PATH. TS work: `direnv exec modules/programs/bun-scripts.linux <cmd>`.
+- Cheap tier (reviewers, small changes, docs/skills/scripts): `just check-fast [host]` = fmt-check + lint + `bash -n`/shellcheck (errors) on tracked `*.sh` + eval of one host (default `mara`). Do not build closures to review.
+- Module changes: `just check-host <host that enables it>` (~50-85s per host). Flake-wide / multi-host: `just check`.
+- bun-scripts changes: `just check-ts` (prettier + `bun test`, skips the live-API `ai.test.ts`).
+- Full CI parity: `just ci`.
 
 `just check-host` only evaluates the Nix config. It does **not** prove a service works at runtime.
 
+Required branch-protection checks are `lint` and `nix-linux (*)`. `nix-darwin` and `No AI attribution` are advisory (not required) unless Daniel requires them later.
+
 ## Definition of Done
+
+### Before review (CI, hosts stated, label)
 
 A PR must show the following before review starts. Reviewers tick each line.
 
-- CI green: all checks in the `CI` and `No AI attribution` workflows pass.
+- CI green: `lint`, `bun-scripts`, `nix-linux (*)`. `nix-darwin` and `No AI attribution` should also pass but are advisory.
 - Nix/host changes: the PR states which host(s) were evaluated or built. Do not build hosts the change does not touch unless asked.
 - Changes that need a rebuild (see [After a NixOS rebuild](#after-a-nixos-rebuild)) are labelled `human review needed`. Do not run `just switch`, `just boot`, `just test`, or `nixos-rebuild` yourself.
+
+### After switch (live checks, done by Pax via host-rebuild)
+
+Not a PR-review item (reviewers mark n/a, post-merge). See [After a NixOS rebuild](#after-a-nixos-rebuild).
 
 ## After a NixOS rebuild
 

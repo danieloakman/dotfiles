@@ -42,10 +42,7 @@ export interface EmailClient {
 		max?: number;
 	}): Promise<EmailSummary[]>;
 	/** Full-read each hit (N+1). Prefer searchSummaries + getEmail for agent use. */
-	listEmails(options?: {
-		query?: string;
-		max?: number;
-	}): Promise<EmailMessage[]>;
+	listEmails(options?: { query?: string; max?: number }): Promise<EmailMessage[]>;
 	getEmail(id: string): Promise<EmailMessage>;
 	listAttachments(id: string): Promise<EmailAttachment[]>;
 	downloadAttachment(options: {
@@ -128,9 +125,7 @@ function formatAddress({ name, email }: z.infer<typeof gmailAddressSchema>): str
 }
 
 function headerMap(part: GmailPart): Record<string, string> {
-	return Object.fromEntries(
-		(part.headers ?? []).map((h) => [h.name.toLowerCase(), h.value])
-	);
+	return Object.fromEntries((part.headers ?? []).map((h) => [h.name.toLowerCase(), h.value]));
 }
 
 /** Walk a Gmail message payload and collect parts that have an attachmentId. */
@@ -247,16 +242,7 @@ export async function downloadAttachment({
 export const emailClient: EmailClient = {
 	async searchSummaries({ query = 'in:inbox', max = 20 } = {}) {
 		const data = await gwsJson(
-			[
-				'gmail',
-				'+triage',
-				'--query',
-				query,
-				'--max',
-				String(max),
-				'--format',
-				'json'
-			],
+			['gmail', '+triage', '--query', query, '--max', String(max), '--format', 'json'],
 			gmailTriageSchema
 		);
 		return (data.messages ?? []).map((message) => ({
