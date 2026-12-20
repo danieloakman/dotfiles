@@ -2,21 +2,21 @@
 name: msg-grokbot
 description: >-
   On Mara, message Daniel's Grok Bot assistants with the msg-grokbot CLI.
-  Darrow (Chief of Staff, default), Mustang (Dev Worker), Sevro (Ops),
-  Ragnar (personal), Roque (Lens of Brown), or Daniel via Darrow. One-way;
-  HTTP 200 means delivered.
+  Darrow (Chief of Staff) is the main bot and the default; use it to reach
+  Daniel. Also Mustang (Dev Worker), Sevro (Ops), Ragnar (personal), and
+  Roque (Lens of Brown). One-way; HTTP 200 means delivered.
 ---
 
 # msg-grokbot
 
-Use when an Orca bot or agent on Mara needs to message Daniel's Grok Bot assistants:
+Use when an Orca bot or agent on Mara needs to message Daniel's Grok Bot assistants. Darrow is the main reference: default `--to`, and the route to Daniel.
 
-- **Darrow** — Chief of Staff and the front door; the default
+- **Darrow** — Chief of Staff, main bot, and the front door to Daniel; the default
 - **Mustang** — Dev Worker
 - **Sevro** — Ops
 - **Ragnar** — personal
 - **Roque** — Lens of Brown
-- **Daniel** — Daniel himself, via Darrow (`--to daniel`)
+- **Daniel** — Daniel himself (`--to daniel`); prefer Darrow unless the CLI target is needed
 
 `msg-grokbot` is on PATH on Mara (Home Manager). Every message is POSTed to Darrow's webhook; Darrow relays it to `--to`. This is one-way: replies do not come back through this CLI.
 
