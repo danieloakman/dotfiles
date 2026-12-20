@@ -53,6 +53,9 @@ stdenv.mkDerivation {
 
   buildPhase = ''
     bun run build
+    # Bun's --minify once corrupted a bundled semver regex; fail the build, not activation.
+    smoke=$(HOME=$TMPDIR bun dist/agent-skills.js --help 2>&1 || true)
+    [[ $smoke == *Usage* ]] || { echo "agent-skills smoke test failed: $smoke" >&2; exit 1; }
   '';
 
   installPhase = ''
