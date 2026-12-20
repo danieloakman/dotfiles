@@ -26,7 +26,7 @@ in
 
     interval = lib.mkOption {
       type = lib.types.str;
-      default = "60s";
+      default = "5min";
       description = "How often the feed file is regenerated (systemd time span).";
     };
 
