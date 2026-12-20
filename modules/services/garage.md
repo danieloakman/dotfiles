@@ -8,6 +8,14 @@ Single-node Garage (`garage_2`) for grid-preview dev stress tests.
 - Data: `/var/lib/garage/{meta,data}` on `/` (disk-guard alerts at 85%). Bucket quota 20GiB by default.
 - Secrets: sops `garage_rpc_secret`, `garage_admin_token` rendered into `garage.env` (group `secrets`).
 
+## CLI without sudo
+
+The daemon runs as a DynamicUser, so `/var/lib/garage` is unreadable to the login user and the
+stock `garage` wrapper fails with "Unable to read node key". `garage-cli-key.service` (root) copies
+`node_key{,.pub}` to `/run/garage-cli/meta` (group `secrets`, 0440) and `GARAGE_CONFIG_FILE` points
+at a client config using that dir. Same privilege as the RPC secret already readable by `secrets`.
+New login session needed for the env var; `garage-dev-bootstrap` sets it itself.
+
 ## Bootstrap (after the first switch)
 
 ```sh
