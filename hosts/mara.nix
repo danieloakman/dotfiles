@@ -101,8 +101,9 @@ in
         ];
       };
       docker.enable = true;
-      # Dev S3 for grid-preview stress tests. Funnel (public) is off until enabled; see modules/services/garage.md.
+      # Dev S3 for grid-preview stress tests. Funnel exposes it publicly at https://mara.dinosaur-crocodile.ts.net:8443; see modules/services/garage.md.
       garage.enable = true;
+      garage.funnel.enable = true;
       # glances.enable = true;
       headroom.enable = true;
       homepage = let port = 9092; in {
