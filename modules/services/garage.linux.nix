@@ -7,7 +7,7 @@ let
   ts = lib.getExe config.services.tailscale.package;
   s3Addr = "127.0.0.1:${toString cfg.s3-port}";
   adminAddr = "127.0.0.1:${toString cfg.admin-port}";
-  publicUrl = "https://${cfg.funnel.hostname}${lib.optionalString (cfg.funnel.port != 443) ":${toString cfg.funnel.port}"}";
+  publicUrl = "https://${cfg.funnel.hostname}:${toString cfg.funnel.port}";
   passEntry = "api_keys/grid-preview/garage-dev";
 
   bootstrap = pkgs.writeShellApplication {
@@ -49,19 +49,29 @@ let
       garage bucket allow --read --write --owner "$bucket" --key "$keyname" >/dev/null
 
       store=''${PASSWORD_STORE_DIR:-$HOME/.password-store}
-      if [ -e "$store/$entry.gpg" ]; then
-        echo "pass entry $entry exists, leaving it"
+      kid=$(garage key info --key-id "$keyname")
+      secret=$(garage key info --secret-key "$keyname")
+      [ -n "$kid" ] && [ -n "$secret" ] || { echo "empty key id/secret from garage" >&2; exit 1; }
+      # Public endpoint only when Funnel is enabled; else the local one.
+      endpoint=${lib.escapeShellArg (if cfg.funnel.enable then publicUrl else "http://${s3Addr}")}
+      new=$(mktemp)
+      trap 'rm -f "$new"' EXIT
+      {
+        printf 'S3_ACCESS_KEY_ID=%s\n' "$kid"
+        printf 'S3_SECRET_ACCESS_KEY=%s\n' "$secret"
+        printf 'S3_ENDPOINT=%s\n' "$endpoint"
+        printf 'S3_REGION=%s\n' "$region"
+        printf 'S3_BUCKET=%s\n' "$bucket"
+        printf 'S3_PATH_STYLE=true\n'
+      } > "$new"
+      # Rewrite when missing, incomplete or stale (key, endpoint); no secret on stdout/argv.
+      if [ -e "$store/$entry.gpg" ] && pass show "$entry" 2>/dev/null | cmp -s - "$new"; then
+        echo "pass entry $entry up to date"
       else
-        {
-          printf 'S3_ACCESS_KEY_ID=%s\n' "$(garage key info --key-id "$keyname")"
-          printf 'S3_SECRET_ACCESS_KEY=%s\n' "$(garage key info --secret-key "$keyname")"
-          printf 'S3_ENDPOINT=%s\n' ${lib.escapeShellArg publicUrl}
-          printf 'S3_REGION=%s\n' "$region"
-          printf 'S3_BUCKET=%s\n' "$bucket"
-          printf 'S3_PATH_STYLE=true\n'
-        } | pass insert --multiline --force "$entry" >/dev/null
+        pass insert --multiline --force "$entry" < "$new" >/dev/null
         echo "pass entry $entry written"
       fi
+      rm -f "$new"
 
       # CORS (browser PUT/GET from the web dev build). Creds via env, not argv.
       cors=$(mktemp)
@@ -104,9 +114,9 @@ in
         public HTTPS exposure of the S3 port via Tailscale Funnel (node level).
         Needs the `funnel` nodeAttr for this node in the tailnet policy'';
       port = lib.mkOption {
-        type = lib.types.enum [ 443 8443 10000 ];
+        type = lib.types.enum [ 8443 10000 ];
         default = 8443;
-        description = "Funnel port. 443 is taken by the tailnet-only serve handlers.";
+        description = "Funnel port. 443 is excluded: Funnel there would publish the tailnet-only handlers.";
       };
       hostname = lib.mkOption {
         type = lib.types.str;
@@ -178,6 +188,7 @@ in
         description = "Expose Garage S3 via Tailscale Funnel";
         after = [ "tailscaled.service" "tailscale-serve.service" "garage.service" ];
         wants = [ "tailscaled.service" ];
+        bindsTo = [ "garage.service" ];
         wantedBy = [ "multi-user.target" ];
         restartTriggers = [ s3Addr (toString cfg.funnel.port) ];
         path = [ pkgs.coreutils pkgs.gnugrep pkgs.jq ];
@@ -185,7 +196,9 @@ in
           Type = "oneshot";
           RemainAfterExit = true;
           TimeoutStartSec = "150s";
-          ExecStop = "${ts} funnel --https=${toString cfg.funnel.port} off";
+          # `off` is scoped to this port (verified: `serve --https=N off` is accepted);
+          # `funnel reset` would wipe the :443 handlers. `-` tolerates "handler does not exist".
+          ExecStop = "-${ts} funnel --https=${toString cfg.funnel.port} off";
         };
         script = ''
           for _ in $(seq 30); do

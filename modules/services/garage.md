@@ -17,7 +17,7 @@ garage-dev-bootstrap
 Idempotent. Assigns the layout, creates bucket `grid-preview-images-dev` with a size quota,
 creates key `grid-preview-dev`, grants read/write/owner, sets CORS (GET/PUT/HEAD from
 `http://localhost:8081`, exposes `ETag`), and writes the key to pass entry
-`api_keys/grid-preview/garage-dev` via stdin (only if it does not exist yet). It prints no secrets.
+`api_keys/grid-preview/garage-dev` via stdin (rewritten when missing or stale). It prints no secrets.
 
 Pass entry lines: `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_PATH_STYLE`.
 
