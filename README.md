@@ -69,7 +69,6 @@ install-host akatosh
 - Otherwise large features should have a new branch.
 - Modules live in `./modules`. Files named `*.linux.nix` or `*.darwin.nix` are only imported on that platform; other modules are shared. Files matching `*/_*.nix` and `flake.nix` are skipped.
 - Optional modules: `options.my…` → `cfg = config.my…` → `config = lib.mkIf cfg.enable { … }`.
-- Always-on / baseline files (no `my.*` options) start with `# Baseline (always on).`
 - Profiles (`my.profiles.*`) and other aggregators set child `enable`s with `lib.mkDefault` so a host can override with a plain `enable = false`. Hyprland may bundle companions the same way.
 
 ## Secrets
