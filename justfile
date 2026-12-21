@@ -26,8 +26,12 @@ check-scripts:
     nix shell nixpkgs#shellcheck -c shellcheck --shell=bash -S error -x "${files[@]}"
     echo "${#files[@]} shell scripts OK"
 
-# Cheap-tier check: fmt + lint + shell scripts + eval of one host (default mara).
-check-fast host="mara": fmt-check lint check-scripts (check-host host)
+# Each tracked SKILL.md needs name + description (max 400 chars; override with SKILL_DESC_MAX).
+check-skills:
+    scripts/check-skill-descriptions.sh
+
+# Cheap-tier check: fmt + lint + shell scripts + skill descriptions + eval of one host (default mara).
+check-fast host="mara": fmt-check lint check-scripts check-skills (check-host host)
 
 # bun-scripts: prettier check + bun test (skips ai.test.ts, which calls a live API).
 check-ts:
@@ -175,10 +179,10 @@ browser-login:
 
 # What CI runs locally for this platform. ci.yml calls these same recipes.
 [linux]
-ci: fmt-check lint test-git-hooks check-scripts check-ts check-flake-checks check-hosts check-vuln-monitor
+ci: fmt-check lint test-git-hooks check-skills check-scripts check-ts check-flake-checks check-hosts check-vuln-monitor
 
 [macos]
-ci: fmt-check lint test-git-hooks check-scripts check-hosts
+ci: fmt-check lint test-git-hooks check-skills check-scripts check-hosts
 
 # Fetch all tack pins and rewrite .tack/pins.lock.json (replaces flake.lock).
 update:
