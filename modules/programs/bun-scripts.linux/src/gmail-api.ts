@@ -2,7 +2,7 @@
 import { join, resolve } from 'node:path';
 import { $ } from 'bun';
 import meow from 'meow';
-import { exit, helpFlag } from './utils/cli';
+import { exit, helpFlag, rejectLeadingUnknownFlags } from './utils/cli';
 import * as cmds from './utils/gmail-cmds';
 import {
 	emailClient,
@@ -137,6 +137,7 @@ Examples
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv,
 			flags: {
 				...helpFlag,
@@ -224,6 +225,7 @@ Examples
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv,
 			flags: {
 				...helpFlag,
@@ -278,6 +280,7 @@ Examples
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv,
 			flags: {
 				...helpFlag,
@@ -385,6 +388,7 @@ Examples
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv,
 			flags: {
 				...helpFlag,
@@ -444,6 +448,7 @@ Examples
 }
 
 if (import.meta.main) {
+	rejectLeadingUnknownFlags(process.argv.slice(2));
 	const cli = meow(
 		`
 Usage

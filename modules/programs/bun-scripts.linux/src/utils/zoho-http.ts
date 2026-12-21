@@ -142,3 +142,17 @@ export function isPlanOrPermissionError(status: number, json: unknown): boolean 
 	}
 	return false;
 }
+
+/** Mutating Zoho call; with `dry`, print method, URL and body and make no call (no auth either). */
+export async function zohoMutate<T = unknown>(
+	dry: boolean,
+	apiBase: string,
+	path: string,
+	init: ZohoRequestInit
+): Promise<T | undefined> {
+	if (!dry) return zohoJson<T>(apiBase, path, init);
+	const method = init.method ?? (init.body !== undefined ? 'POST' : 'GET');
+	console.log(`Dry run (no API call made): ${method} ${buildUrl(apiBase, path, init.query)}`);
+	if (init.body !== undefined) console.log(JSON.stringify(init.body, null, 2));
+	return undefined;
+}

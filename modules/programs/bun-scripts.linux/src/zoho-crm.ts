@@ -1,7 +1,7 @@
 #! bun
 import meow from 'meow';
-import { exit, helpFlag } from './utils/cli';
-import { zohoJson } from './utils/zoho-http';
+import { dryFlag, exit, helpFlag, rejectLeadingUnknownFlags } from './utils/cli';
+import { zohoJson, zohoMutate } from './utils/zoho-http';
 import { ZOHO_CRM_API_VERSION, ZOHO_REGION } from './utils/zoho-region';
 
 /** Core modules on CRM free edition (no custom modules). */
@@ -205,8 +205,12 @@ async function searchRecords(
 	});
 }
 
-async function createRecord(module: CrmModule, data: Record<string, unknown>): Promise<unknown> {
-	return zohoJson(crmBase(), MODULE_API[module], {
+async function createRecord(
+	module: CrmModule,
+	data: Record<string, unknown>,
+	dry: boolean
+): Promise<unknown> {
+	return zohoMutate(dry, crmBase(), MODULE_API[module], {
 		method: 'POST',
 		body: { data: [data] }
 	});
@@ -215,10 +219,11 @@ async function createRecord(module: CrmModule, data: Record<string, unknown>): P
 async function updateRecord(
 	module: CrmModule,
 	id: string,
-	data: Record<string, unknown>
+	data: Record<string, unknown>,
+	dry: boolean
 ): Promise<unknown> {
 	const safeId = parseRecordId(id);
-	return zohoJson(crmBase(), `${MODULE_API[module]}/${safeId}`, {
+	return zohoMutate(dry, crmBase(), `${MODULE_API[module]}/${safeId}`, {
 		method: 'PUT',
 		body: { data: [{ ...data, id: safeId }] }
 	});
@@ -245,6 +250,7 @@ async function runList(argv: string[]) {
 Usage
   $ zoho-crm list <module> [options]
 
+Writes (create, update) take --dry-run / -n: print the request, change nothing.
 Modules: ${CRM_MODULES.join(', ')}
 
 Options
@@ -257,6 +263,7 @@ Options
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv,
 			flags: {
 				...commonFlags,
@@ -302,7 +309,7 @@ Options
   --max, -m <n>    Limit (default 20, max 200)
   --table, -t
 		`.trimStart(),
-		{ importMeta: import.meta, argv, flags: commonFlags }
+		{ importMeta: import.meta, argv, allowUnknownFlags: false, flags: commonFlags }
 	);
 	if (flags.help) showHelp(0);
 	const module = parseModule(input[0]);
@@ -331,6 +338,7 @@ Options
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv,
 			flags: { ...helpFlag, table: commonFlags.table, fields: commonFlags.fields }
 		}
@@ -363,13 +371,16 @@ Usage
 
 Options
   --data <json>    Record fields (required)
+  --dry-run, -n    Print the request; create nothing
   --table, -t
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv,
 			flags: {
 				...helpFlag,
+				...dryFlag,
 				table: commonFlags.table,
 				data: { type: 'string', default: '' }
 			}
@@ -384,8 +395,8 @@ Options
 		exit(err instanceof Error ? err.message : String(err));
 	}
 	await wrap('create', async () => {
-		const res = await createRecord(module, data);
-		printOut(res, flags.table);
+		const res = await createRecord(module, data, flags.dryRun);
+		if (!flags.dryRun) printOut(res, flags.table);
 	});
 }
 
@@ -397,13 +408,16 @@ Usage
 
 Options
   --data <json>    Fields to update (required)
+  --dry-run, -n    Print the request; change nothing
   --table, -t
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv,
 			flags: {
 				...helpFlag,
+				...dryFlag,
 				table: commonFlags.table,
 				data: { type: 'string', default: '' }
 			}
@@ -428,8 +442,8 @@ Options
 		exit(err instanceof Error ? err.message : String(err));
 	}
 	await wrap('update', async () => {
-		const res = await updateRecord(module, id, data);
-		printOut(res, flags.table);
+		const res = await updateRecord(module, id, data, flags.dryRun);
+		if (!flags.dryRun) printOut(res, flags.table);
 	});
 }
 
@@ -442,6 +456,7 @@ const runners: Record<string, (argv: string[]) => Promise<void>> = {
 };
 
 if (import.meta.main) {
+	rejectLeadingUnknownFlags(process.argv.slice(2));
 	const cli = meow(
 		`
 Usage
@@ -454,6 +469,7 @@ Commands (no delete)
   create <module> --data {}  Insert
   update <module> <id> --data {}  Update
 
+Writes (create, update) take --dry-run / -n: print the request, change nothing.
 Modules: ${CRM_MODULES.join(', ')}
 Region: ${ZOHO_REGION.id} (${ZOHO_REGION.crmApiBase})
 Output: JSON by default; --table / -t for a concise table.

@@ -1,7 +1,7 @@
 #! bun
 import meow from 'meow';
 import { z } from 'zod';
-import { exit, helpFlag } from './utils/cli';
+import { exit, helpFlag, rejectLeadingUnknownFlags } from './utils/cli';
 import { gwsJson } from './utils/gws';
 
 /** Default max chars of description in output; use -F to disable. */
@@ -1094,6 +1094,7 @@ const runners: Record<string, (argv: string[]) => Promise<void>> = {
 };
 
 if (import.meta.main) {
+	rejectLeadingUnknownFlags(process.argv.slice(2));
 	const cli = meow(
 		`
 Usage

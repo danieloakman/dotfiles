@@ -6,7 +6,7 @@ import meow from 'meow';
 import { dirname, join } from 'path';
 import { promisify } from 'util';
 
-import { exit, helpFlag } from './utils/cli';
+import { dryFlag, exit, helpFlag } from './utils/cli';
 
 const execFileAsync = promisify(execFile);
 
@@ -248,11 +248,14 @@ async function main() {
     --link-base  https base URL of the bounce pages, e.g. https://host.ts.net/open.
                  Feed links become <base>/<id>/ (phone widgets only open https links)
     --open-dir   Directory to write the bounce pages into (served at --link-base)
+    --dry-run, -n  Print the feed and the files that would be written; write nothing
     `,
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			flags: {
 				...helpFlag,
+				...dryFlag,
 				out: { type: 'string', isRequired: true },
 				orca: { type: 'string', default: 'orca' },
 				linkBase: { type: 'string' },
@@ -263,6 +266,12 @@ async function main() {
 	const { linkBase, openDir } = cli.flags;
 	if (!!linkBase !== !!openDir) return exit('--link-base and --open-dir go together');
 	const feed = buildFeed(await collect(cli.flags.orca), new Date(), linkBase);
+	if (cli.flags.dryRun) {
+		console.log(`Dry run: would write ${cli.flags.out}`);
+		if (openDir) console.log(`Dry run: would write bounce pages under ${openDir}`);
+		console.log(JSON.stringify(feed, null, 2));
+		return;
+	}
 	if (openDir) writeOpenPages(openDir, feed.bots);
 	writeAtomic(cli.flags.out, `${JSON.stringify(feed)}\n`);
 }

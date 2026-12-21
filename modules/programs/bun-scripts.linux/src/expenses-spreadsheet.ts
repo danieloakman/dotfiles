@@ -3,14 +3,14 @@ import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 import meow from 'meow';
 import { z } from 'zod';
-import { exit, helpFlag } from './utils/cli';
+import { dryFlag, exit, helpFlag } from './utils/cli';
 import {
 	EXPENSES_APPEND_RANGE,
 	EXPENSES_LIST_RANGE,
 	EXPENSES_SPREADSHEET_ID,
 	canonicalPayer
 } from './utils/expenses';
-import { gwsJson } from './utils/gws';
+import { gwsJson, gwsMutate } from './utils/gws';
 
 dayjs.extend(customParseFormat);
 
@@ -144,14 +144,15 @@ async function fetchRows(): Promise<Cell[][]> {
 /** Keep each gws --json payload small (full-sheet update hits E2BIG / ARG_MAX). */
 const SAVE_CHUNK_ROWS = 40;
 
-async function saveRows(rows: string[][], previousRowCount: number) {
+async function saveRows(rows: string[][], previousRowCount: number, dry: boolean) {
 	if (rows.length === 0) exit('Refusing to save empty sheet');
 
 	// Overwrite in chunks first — never clear-before-write (a failed update used to wipe the tab).
 	for (let start = 0; start < rows.length; start += SAVE_CHUNK_ROWS) {
 		const chunk = rows.slice(start, start + SAVE_CHUNK_ROWS);
 		const range = `Expenses!A${start + 1}`;
-		await gwsJson(
+		await gwsMutate(
+			dry,
 			[
 				'sheets',
 				'spreadsheets',
@@ -175,7 +176,8 @@ async function saveRows(rows: string[][], previousRowCount: number) {
 	// Drop trailing old rows if the sheet shrank.
 	if (previousRowCount > rows.length) {
 		const clearRange = `Expenses!A${rows.length + 1}:D${previousRowCount}`;
-		await gwsJson(
+		await gwsMutate(
+			dry,
 			[
 				'sheets',
 				'spreadsheets',
@@ -193,7 +195,7 @@ async function saveRows(rows: string[][], previousRowCount: number) {
 	}
 }
 
-async function add(input: string[], paidBy: string, dateFlag?: string) {
+async function add(input: string[], paidBy: string, dateFlag: string | undefined, dry: boolean) {
 	const [amount, description] = input;
 	if (!amount || !description || input.length !== 2) {
 		exit(
@@ -204,7 +206,8 @@ async function add(input: string[], paidBy: string, dateFlag?: string) {
 	if (!payer) exit('Paid by must be Dan or Trotty');
 
 	const date = resolveDate(dateFlag);
-	await gwsJson(
+	await gwsMutate(
+		dry,
 		[
 			'sheets',
 			'+append',
@@ -219,7 +222,7 @@ async function add(input: string[], paidBy: string, dateFlag?: string) {
 		],
 		z.unknown()
 	);
-	console.log(`Added: ${payer} / ${date} / ${amount} — ${description}`);
+	console.log(`${dry ? 'Would add' : 'Added'}: ${payer} / ${date} / ${amount} — ${description}`);
 }
 
 function sameAmount(cell: Cell | undefined, amount: string): boolean {
@@ -231,7 +234,7 @@ function sameAmount(cell: Cell | undefined, amount: string): boolean {
 }
 
 /** Remove the most recent row matching payer / date / amount / description (undo of `add`). */
-async function remove(input: string[], paidBy: string, dateFlag?: string) {
+async function remove(input: string[], paidBy: string, dateFlag: string | undefined, dry: boolean) {
 	const [amount, description] = input;
 	if (!amount || !description || input.length !== 2) {
 		exit(
@@ -262,16 +265,25 @@ async function remove(input: string[], paidBy: string, dateFlag?: string) {
 	}
 	await saveRows(
 		rows.filter((_, i) => i !== index).map((row) => row.map(String)),
-		rows.length
+		rows.length,
+		dry
 	);
-	console.log(`Removed: ${payer} / ${date} / ${amount} — ${description}`);
+	console.log(
+		`${dry ? 'Would remove' : 'Removed'}: ${payer} / ${date} / ${amount} — ${description}`
+	);
 }
 
 async function list() {
 	process.stdout.write(toCsv(await fetchRows()));
 }
 
-async function edit() {
+async function edit(dry: boolean) {
+	if (dry) {
+		console.log(
+			`Dry run: would open $EDITOR on ${EDIT_FILE} (CSV of the Expenses tab), then save changed rows back via gws`
+		);
+		return;
+	}
 	const beforeRows = await fetchRows();
 	await Bun.write(EDIT_FILE, toCsv(beforeRows));
 
@@ -292,8 +304,8 @@ async function edit() {
 		return;
 	}
 
-	await saveRows(afterRows, beforeRows.length);
-	console.log(`Saved ${afterRows.length} rows to spreadsheet`);
+	await saveRows(afterRows, beforeRows.length, dry);
+	console.log(`${dry ? 'Would save' : 'Saved'} ${afterRows.length} rows to spreadsheet`);
 }
 
 async function main() {
@@ -312,6 +324,7 @@ Options
   -h, --help                    Show help
   -p, --paid-by <name>          Dan or Trotty (Sheridan). Default: Dan
   -d, --date <date>             Row date (YYYY-MM-DD or D/M/YYYY). Default: today
+  -n, --dry-run                 add/remove/edit: print the gws writes, change nothing
 
 Examples
   $ expenses-spreadsheet add 50.3 Kmart
@@ -324,10 +337,12 @@ Examples
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			// Parse command from input ourselves so flags work before or after it
 			// (meow's `commands` option only accepts flags placed before the command).
 			flags: {
 				...helpFlag,
+				...dryFlag,
 				paidBy: {
 					type: 'string',
 					shortFlag: 'p',
@@ -348,10 +363,11 @@ Examples
 	}
 
 	try {
-		if (command === 'add') await add(args, cli.flags.paidBy, cli.flags.date);
-		else if (command === 'remove') await remove(args, cli.flags.paidBy, cli.flags.date);
+		if (command === 'add') await add(args, cli.flags.paidBy, cli.flags.date, cli.flags.dryRun);
+		else if (command === 'remove')
+			await remove(args, cli.flags.paidBy, cli.flags.date, cli.flags.dryRun);
 		else if (command === 'list') await list();
-		else if (command === 'edit') await edit();
+		else if (command === 'edit') await edit(cli.flags.dryRun);
 	} catch (err) {
 		exit(err instanceof Error ? err.message : String(err));
 	}

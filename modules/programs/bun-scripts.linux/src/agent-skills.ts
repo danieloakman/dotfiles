@@ -22,7 +22,7 @@ import meow from 'meow';
 import { homedir } from 'os';
 import { join, relative, resolve, sep } from 'path';
 
-import { exit, helpFlag } from './utils/cli';
+import { dryFlag, exit, helpFlag } from './utils/cli';
 
 const DMI_KEY = 'disable-model-invocation';
 const FM_RE = /^---\n((?:.*?\n)?)---[ \t]*(?:\n|$)/s;
@@ -338,6 +338,7 @@ interface Flags {
 	dmi: DmiMode;
 	missing: boolean;
 	interactive: boolean;
+	dryRun?: boolean;
 }
 
 /** Derive tri-state from raw argv (meow folds `--no-dmi` into `dmi=false`). */
@@ -412,6 +413,10 @@ async function cmdInstall(names: string[], f: Flags): Promise<void> {
 			if (olds.length)
 				exit(`agent-skills: ${sname} exists as ${olds.join(', ')} in ${t.dir}; use --force`);
 		}
+		if (f.dryRun) {
+			console.log(`Dry run: would install ${sname} -> ${dest}`);
+			continue;
+		}
 		publish(store, t, sname, f.dmi === 'set', f.force, olds);
 		console.log(`installed ${sname} -> ${dest}`);
 	}
@@ -470,6 +475,10 @@ async function cmdUpdate(names: string[], f: Flags): Promise<void> {
 	for (const [old, sname] of pairs) {
 		const dmi =
 			f.dmi === 'set' ? true : f.dmi === 'clear' ? false : readDmi(join(t.dir, old, 'SKILL.md'));
+		if (f.dryRun) {
+			console.log(`Dry run: would update ${sname}${old !== sname ? ` (was ${old})` : ''}`);
+			continue;
+		}
 		publish(store, t, sname, dmi, true, old !== sname ? [old] : []);
 		console.log(`updated ${sname}${old !== sname ? ` (was ${old})` : ''}`);
 	}
@@ -576,6 +585,10 @@ function cmdRemove(names: string[], f: Flags): void {
 		const found = [...cands].filter((n) => present(join(t.dir, n)));
 		if (!found.length) exit(`agent-skills: ${name} is not installed in ${t.dir}`);
 		for (const n of found) {
+			if (f.dryRun) {
+				console.log(`Dry run: would remove ${join(t.dir, n)}`);
+				continue;
+			}
 			removePath(join(t.dir, n));
 			const link = mirrorPath(t, n);
 			if (link && isSymlink(link)) unlinkSync(link);
@@ -634,6 +647,7 @@ if (import.meta.main) {
                         (update with neither flag preserves each skill's DMI)
     --force             overwrite existing (install)
     --missing           skip skills already installed, incl. previous names (install)
+    -n, --dry-run       install/update/remove: print what would change, touch nothing
 
   Target: git repo -> .agents/skills (+ .claude/skills/<name> symlink);
   under ~/.orca/bots/<bot>/ -> <bot>/skills; otherwise -o is required.
@@ -641,9 +655,11 @@ if (import.meta.main) {
 `,
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			autoHelp: false,
 			flags: {
 				...helpFlag,
+				...dryFlag,
 				output: { type: 'string', shortFlag: 'o' },
 				dmi: { type: 'boolean' },
 				interactive: { type: 'boolean', shortFlag: 'i', default: false },
