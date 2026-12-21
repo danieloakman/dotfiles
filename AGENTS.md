@@ -7,13 +7,27 @@
 - Python only when a Python-ecosystem package forces it (build helpers like `set-skill-frontmatter.py` are the exception, not a pattern). Do not add new Python CLIs.
 - `agent-skills` (skill store installer) is a bun-scripts CLI: `modules/programs/bun-scripts.linux/src/agent-skills.ts`, wrapped with the manifest in `modules/programs/agents/skill-store.nix`. Only that wrapper is on PATH (the raw bin is in bun-scripts `libexec`). bun-scripts is linux-only, so Darwin hosts have no `agent-skills` CLI.
 
+## Layout pointers
+
+- Read README "Development or making changes" and "Notes" before editing. Style rules: `CODING_STANDARDS.md`.
+- `modules/` is auto-imported by `import-tree`: no import lists, just add a file. `*.linux` / `*.darwin` in a name restricts it to that platform; `*/_*.nix` is skipped.
+- `git add` new files before evaluating. Nix ignores untracked files, so an eval before `git add` gives a false green or "path not found".
+- Which host to evaluate: the host(s) that enable the module (`hosts/<name>.nix`). `.linux` modules affect akatosh, azura, mara, installer; darwin is boethiah. Skip `installer` unless `hosts/installer.nix` or a shared base changed.
+- `just check-host` defaults to `$(hostname)`; name the host explicitly.
+- Cost: ~50-85s per host eval.
+
 ## Checks
 
 CI evaluates every host and calls `just` recipes (`just ci` runs the same set locally; the workflow does not re-list steps).
 
 - No dev shell at the repo root: skip `direnv allow` / `direnv exec`. `just`, `nix`, `statix`, `nixpkgs-fmt` are on PATH. TS work: `direnv exec modules/programs/bun-scripts.linux <cmd>`.
-- Cheap tier (reviewers, small changes, docs/skills/scripts): `just check-fast [host]` = fmt-check + lint + `bash -n`/shellcheck (errors) on tracked `*.sh` + eval of one host (default `mara`). Do not build closures to review.
-- Module changes: `just check-host <host that enables it>` (~50-85s per host). Flake-wide / multi-host: `just check`.
+- Pick by change (reviewers: run these, do not build closures):
+  - Docs / skills only: `just fmt-check lint check-skills`.
+  - Shell script or wrapper: `just check-fast [host]`.
+  - Module change: `just check-host <host that enables it>`.
+- `just check-fast [host]` = fmt-check + lint + `bash -n`/shellcheck (errors) on tracked `*.sh` + skill description check + eval of one host (default `mara`).
+- Skill descriptions: `just check-skills` (name + description, max 400 chars per tracked `SKILL.md`).
+- Flake-wide / multi-host: `just check`.
 - bun-scripts changes: `just check-ts` (prettier + `bun test`, skips the live-API `ai.test.ts`).
 - Full CI parity: `just ci`.
 
@@ -25,11 +39,13 @@ Required branch-protection checks are `lint` and `nix-linux (*)`. `nix-darwin` a
 
 ### Before review (CI, hosts stated, label)
 
-A PR must show the following before review starts. Reviewers tick each line.
+A PR must show the following before review starts. Task specs' "Done means" should name the command from Checks (e.g. `just check-host mara`), not free text. Reviewers tick each line.
 
 - CI green: `lint`, `bun-scripts`, `nix-linux (*)`. `nix-darwin` and `No AI attribution` should also pass but are advisory.
 - Nix/host changes: the PR states which host(s) were evaluated or built. Do not build hosts the change does not touch unless asked.
-- Changes that need a rebuild (see [After a NixOS rebuild](#after-a-nixos-rebuild)) are labelled `human review needed`. Do not run `just switch`, `just boot`, `just test`, or `nixos-rebuild` yourself.
+- Label `human review needed` only for: secrets, auth, firewall or payments; boot, kernel or other changes that can break a running service or host; destructive or irreversible changes (data migrations, deletions, prod deploy config); or a concrete question for Daniel. Not for docs, skill text, wrapper edits or ordinary module changes: a rebuild alone is not a trigger. This is the single definition; other docs point here.
+- Do not run `just switch`, `just boot`, `just test`, or `nixos-rebuild` yourself.
+- Merging: `main` has required checks, so use `gh pr merge N --squash --auto --delete-branch` (`--admin` fails).
 
 ### After switch (live checks, done by Pax via host-rebuild)
 
