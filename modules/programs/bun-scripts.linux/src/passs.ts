@@ -6,7 +6,7 @@ import { iter } from 'iteragain';
 import { join, relative } from 'path';
 import meow from 'meow';
 import clipboard from 'clipboardy';
-import { exit, helpFlag } from './utils/cli';
+import { dryFlag, exit, helpFlag } from './utils/cli';
 import { cachedir } from './utils/env';
 
 const previousPasswordFile = file(join(cachedir(), 'passs-previous'));
@@ -71,11 +71,14 @@ async function main() {
     Options:
     --help, -h    Show help
     --copy, -c    Copy the password to clipboard
+    --dry-run, -n Pick as usual, but print what would be copied/written; write nothing
   `,
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			flags: {
 				...helpFlag,
+				...dryFlag,
 				copy: {
 					type: 'boolean',
 					shortFlag: 'c'
@@ -86,10 +89,19 @@ async function main() {
 
 	if (cli.flags.help) cli.showHelp(0);
 
-	const selectedPassword = await getSelectedPassword().then(async (result) => {
-		await write(previousPasswordFile, result);
-		return result;
-	});
+	const selectedPassword = await getSelectedPassword();
+	if (cli.flags.dryRun) {
+		const action = selectedPassword.startsWith('otp')
+			? `run pass otp ${selectedPassword}${cli.flags.copy ? ' -c' : ''}`
+			: cli.flags.copy
+				? `copy a field of ${selectedPassword} to the clipboard`
+				: `run pass ${selectedPassword}`;
+		console.log(
+			`Dry run: selected ${selectedPassword}; would update ${previousPasswordFile.name} and ${priorityFile.name}, then ${action}`
+		);
+		return;
+	}
+	await write(previousPasswordFile, selectedPassword);
 
 	await updatePriority(selectedPassword);
 

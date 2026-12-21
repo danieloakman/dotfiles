@@ -74,6 +74,7 @@ Examples
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv,
 			flags: {
 				...helpFlag,
@@ -133,6 +134,7 @@ Examples
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv,
 			flags: {
 				...helpFlag,

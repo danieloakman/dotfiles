@@ -4,7 +4,7 @@ import meow from 'meow';
 import { homedir } from 'os';
 import { join } from 'path';
 
-import { exit, helpFlag } from './utils/cli';
+import { dryFlag, exit, helpFlag } from './utils/cli';
 
 export const MASK = '***';
 
@@ -183,6 +183,9 @@ export function splitArgv(argv: string[]): { own: string[]; cmd: string[] } {
 	return i < 0 ? { own: argv, cmd: [] } : { own: argv.slice(0, i), cmd: argv.slice(i + 1) };
 }
 
+const dryRun = (what: string) =>
+	console.log(`Dry run (nothing run, no secret read): would ${what}`);
+
 async function main() {
 	const { own, cmd } = splitArgv(process.argv.slice(2));
 	const cli = meow(
@@ -199,6 +202,7 @@ async function main() {
     Options:
     --store, -s   global (default) or local; overrides PASSWORD_STORE_DIR
     --repo, -R    Repo for gh-secret
+    --dry-run, -n env/stdin/gh-secret: print what would run (no secret read, nothing run)
     --help, -h    Show help
 
     There is no way to print a secret. Child output has secrets replaced by ***
@@ -206,9 +210,11 @@ async function main() {
   `,
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv: own,
 			flags: {
 				...helpFlag,
+				...dryFlag,
 				store: { type: 'string', shortFlag: 's' },
 				repo: { type: 'string', shortFlag: 'R' }
 			}
@@ -231,6 +237,10 @@ async function main() {
 		case 'env': {
 			const specs = parseEnvSpecs(rest);
 			const argv = needCmd();
+			if (cli.flags.dryRun)
+				return dryRun(
+					`run ${argv.join(' ')} with ${specs.map(([n, e]) => `${n}=<${e}>`).join(' ')}`
+				);
 			const env: Record<string, string> = {};
 			const secrets: string[] = [];
 			for (const [name, entry] of specs) {
@@ -244,6 +254,7 @@ async function main() {
 		case 'stdin': {
 			if (!rest[0]) exit('Usage: agent-pass stdin <entry> -- cmd args');
 			const argv = needCmd();
+			if (cli.flags.dryRun) return dryRun(`run ${argv.join(' ')} with <${rest[0]}> on stdin`);
 			const value = await readSecret(store, rest[0]);
 			process.exit(await runScrubbed(argv, { stdin: `${value}\n`, secrets: scrubValues(value) }));
 		}
@@ -252,8 +263,9 @@ async function main() {
 			const [action, name, entry] = rest;
 			if (action !== 'set' || !name || !entry)
 				exit('Usage: agent-pass gh-secret set <NAME> <entry> [-R owner/repo]');
-			const value = await readSecret(store, entry);
 			const argv = ['gh', 'secret', 'set', name, ...(cli.flags.repo ? ['-R', cli.flags.repo] : [])];
+			if (cli.flags.dryRun) return dryRun(`run ${argv.join(' ')} with <${entry}> on stdin`);
+			const value = await readSecret(store, entry);
 			process.exit(await runScrubbed(argv, { stdin: value, secrets: scrubValues(value) }));
 		}
 		// eslint-disable-next-line no-fallthrough

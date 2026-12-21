@@ -2,12 +2,13 @@
 import { mkdirSync, writeFileSync } from 'fs';
 import { dirname, isAbsolute, relative, resolve } from 'path';
 import meow from 'meow';
-import { exit, helpFlag } from './utils/cli';
+import { dryFlag, exit, helpFlag } from './utils/cli';
 import {
 	isPlanOrPermissionError,
 	summarizeZohoError,
 	zohoFetch,
-	zohoJson
+	zohoJson,
+	zohoMutate
 } from './utils/zoho-http';
 import { ZOHO_REGION } from './utils/zoho-region';
 
@@ -183,7 +184,12 @@ Usage
 Read-only: GET /api/accounts then GET /api/accounts/{id}/folders.
 Reports whether the free plan / current token allows Mail REST access.
 		`.trimStart(),
-		{ importMeta: import.meta, argv, flags: { ...helpFlag, table: common.table } }
+		{
+			importMeta: import.meta,
+			argv,
+			allowUnknownFlags: false,
+			flags: { ...helpFlag, table: common.table }
+		}
 	);
 	if (flags.help) showHelp(0);
 
@@ -301,6 +307,7 @@ Options
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv,
 			flags: {
 				...common,
@@ -348,6 +355,7 @@ Query uses Zoho searchKey syntax when it contains ':'; otherwise content:<query>
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv,
 			flags: { ...common, start: { type: 'number', default: 1 } }
 		}
@@ -395,6 +403,7 @@ Options
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv,
 			flags: {
 				...helpFlag,
@@ -432,13 +441,16 @@ Options
   --folder <id>    Required
   --account, -a
   --out, -o        Download path (download subcommand)
+  --dry-run, -n    download: print request and target path; fetch/write nothing
   --table, -t
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv,
 			flags: {
 				...helpFlag,
+				...dryFlag,
 				table: common.table,
 				account: common.account,
 				folder: { type: 'string', default: '' },
@@ -471,6 +483,12 @@ Options
 		if (!attachmentId) exit('Provide an attachmentId');
 		const safeAtt = assertSafeAttachmentId(attachmentId);
 		const outPath = resolveDownloadPath(flags.out || undefined, safeAtt);
+		if (flags.dryRun) {
+			console.log(
+				`Dry run (no API call made): GET ${mailBase()}/api/accounts/${accountId}/folders/${flags.folder}/messages/${messageId}/attachments/${safeAtt}\nWould write ${outPath}`
+			);
+			return;
+		}
 		const res = await zohoFetch(
 			mailBase(),
 			`api/accounts/${accountId}/folders/${flags.folder}/messages/${messageId}/attachments/${safeAtt}`,
@@ -512,14 +530,17 @@ Options
   --from <addr>
   --html
   --account, -a
+  --dry-run, -n        Print the request; ${kind === 'send' ? 'send' : 'save'} nothing (no --send needed)
   ${kind === 'send' ? '--send               Required to send' : ''}
   --table, -t
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv,
 			flags: {
 				...helpFlag,
+				...dryFlag,
 				table: common.table,
 				account: common.account,
 				to: { type: 'string', default: '' },
@@ -536,7 +557,7 @@ Options
 	);
 	if (flags.help) showHelp(0);
 	try {
-		requireSendFlag(kind, flags.send);
+		if (!flags.dryRun) requireSendFlag(kind, flags.send);
 	} catch (err) {
 		exit(err instanceof Error ? err.message : String(err));
 	}
@@ -576,10 +597,11 @@ Options
 		if (flags.bcc) body.bccAddress = flags.bcc;
 		if (kind === 'draft') body.mode = 'draft';
 
-		const res = await zohoJson(mailBase(), `api/accounts/${accountId}/messages`, {
+		const res = await zohoMutate(flags.dryRun, mailBase(), `api/accounts/${accountId}/messages`, {
 			method: 'POST',
 			body
 		});
+		if (flags.dryRun) return;
 		printMailOut(
 			{ ...(kind === 'send' ? { sent: true } : { draft: true }), accountId, result: res },
 			flags.table
@@ -593,7 +615,7 @@ async function runFolders(argv: string[]) {
 Usage
   $ zoho-email folders [--account <id>] [--table]
 		`.trimStart(),
-		{ importMeta: import.meta, argv, flags: common }
+		{ importMeta: import.meta, argv, allowUnknownFlags: false, flags: common }
 	);
 	if (flags.help) showHelp(0);
 	await wrap('folders', async () => {
@@ -636,6 +658,7 @@ Commands
 
 Region: ${ZOHO_REGION.id} (${ZOHO_REGION.mailApiBase})
 Mail scopes to grant: ${ZOHO_MAIL_SCOPES.join(', ')}
+Writes (draft, send, attachments download) take --dry-run: print the request, change nothing.
 Output: JSON by default; --table / -t for a concise table.
 		`.trimStart(),
 		{

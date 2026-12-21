@@ -1,6 +1,6 @@
 import meow from 'meow';
 import { chromium } from 'playwright-core';
-import { helpFlag } from './utils/cli';
+import { dryFlag, helpFlag } from './utils/cli';
 
 if (import.meta.main) {
 	const { flags, showHelp } = meow(
@@ -12,11 +12,14 @@ if (import.meta.main) {
     -h, --help       Show help
     --headless       Run the browser in headless mode. Default: false
     --port           The port to run the remote debugging server on. Default: 9222
+    -n, --dry-run    Print what would be launched; launch nothing
   `,
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			flags: {
 				...helpFlag,
+				...dryFlag,
 				headless: {
 					type: 'boolean',
 					default: false
@@ -29,6 +32,12 @@ if (import.meta.main) {
 		}
 	);
 	if (flags.help) showHelp(0);
+	if (flags.dryRun) {
+		console.log(
+			`Dry run: would launch Chromium server on 127.0.0.1:${flags.port} (headless: ${flags.headless})`
+		);
+		process.exit(0);
+	}
 
 	const server = await chromium.launchServer({
 		port: flags.port,

@@ -35,3 +35,15 @@ export async function gwsJson<S extends ZodType>(
 	}
 	return schema.parse(data);
 }
+
+/** Mutating gws call; with `dry`, print the exact gws invocation and make no call. */
+export async function gwsMutate<S extends ZodType>(
+	dry: boolean,
+	args: string[],
+	schema: S,
+	cwd?: string
+): Promise<z.infer<S> | undefined> {
+	if (!dry) return gwsJson(args, schema, cwd);
+	console.log(`Dry run (no API call made): ${[GWS, ...args].join(' ')}`);
+	return undefined;
+}

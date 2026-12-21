@@ -2,7 +2,7 @@
 import { noop, raise, randInteger, sleep } from '@danoaky/js-utils';
 import { moveMouse } from './utils/mouse';
 import meow from 'meow';
-import { helpFlag } from './utils/cli';
+import { dryFlag, helpFlag } from './utils/cli';
 
 function toMs(str: string): number {
 	if (/^\d+$/.test(str)) return parseInt(str);
@@ -25,7 +25,7 @@ function prettyTime(ms: number): string {
 
 if (import.meta.main) {
 	const {
-		flags: { duration, interval, silent, help },
+		flags: { duration, interval, silent, help, dryRun },
 		showHelp
 	} = meow(
 		`
@@ -37,11 +37,14 @@ if (import.meta.main) {
       -d, --duration    How long the mouse is moved for (500ms, 1s, 1m, etc). Default: 1d
       -i, --interval    How often the mouse is moved (500ms, 1s, 1m, etc). Default: 1m
       -s, --silent      Silent mode, no output.
+      -n, --dry-run     Print the moves without moving the mouse.
     `,
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			flags: {
 				...helpFlag,
+				...dryFlag,
 				duration: {
 					type: 'string',
 					shortFlag: 'd',
@@ -72,8 +75,8 @@ if (import.meta.main) {
 	while (true) {
 		const x = randInteger(-50, 50);
 		const y = randInteger(-50, 50);
-		console.log(`Moving mouse ${x}x, ${y}y`);
-		await moveMouse(x, y);
+		console.log(`${dryRun ? 'Would move' : 'Moving'} mouse ${x}x, ${y}y`);
+		if (!dryRun) await moveMouse(x, y);
 		await sleep(i);
 	}
 }

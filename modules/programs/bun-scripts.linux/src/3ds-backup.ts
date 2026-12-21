@@ -27,7 +27,7 @@ async function listFilesRecursive(client: Client, srcDir: string): Promise<strin
 	return files;
 }
 
-async function downloadFilesFrom(
+export async function downloadFilesFrom(
 	client: Client,
 	srcDir: string,
 	globFile: string[],
@@ -52,7 +52,7 @@ async function downloadFilesFrom(
 	}
 }
 
-async function downloadDirFrom(
+export async function downloadDirFrom(
 	client: Client,
 	srcDir: string,
 	destDir: string,
@@ -79,6 +79,7 @@ if (import.meta.main) {
 		showHelp
 	} = meow({
 		importMeta: import.meta,
+		allowUnknownFlags: false,
 		help: `
 				Usage: 3ds-backup <ip:port>
 

@@ -202,6 +202,7 @@ async function main() {
   `,
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			flags: {
 				...helpFlag,
 				path: {

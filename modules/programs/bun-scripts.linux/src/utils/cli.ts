@@ -11,3 +11,12 @@ export const helpFlag = {
 		default: false
 	}
 };
+
+/** Shared meow flag: `--dry-run` / `-n` previews a side effect without performing it. */
+export const dryFlag = {
+	dryRun: {
+		type: 'boolean' as const,
+		shortFlag: 'n' as const,
+		default: false
+	}
+};

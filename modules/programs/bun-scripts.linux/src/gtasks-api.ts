@@ -1,8 +1,8 @@
 #! bun
 import meow from 'meow';
 import { z } from 'zod';
-import { exit, helpFlag } from './utils/cli';
-import { gwsJson } from './utils/gws';
+import { dryFlag, exit, helpFlag } from './utils/cli';
+import { gwsJson, gwsMutate } from './utils/gws';
 
 /** Default max chars of notes in output; use -F to disable. */
 const NOTES_MAX = 4000;
@@ -216,8 +216,9 @@ const getTask = (list: string, id: string) =>
 		taskSchema
 	);
 
-const patchTask = (list: string, id: string, body: Record<string, unknown>) =>
-	gwsJson(
+const patchTask = (list: string, id: string, body: Record<string, unknown>, dry = false) =>
+	gwsMutate(
+		dry,
 		[
 			'tasks',
 			'tasks',
@@ -235,12 +236,14 @@ async function clearFields(
 	list: string,
 	id: string,
 	fields: string[],
-	set: Record<string, unknown> = {}
-): Promise<ApiTask> {
+	set: Record<string, unknown> = {},
+	dry = false
+): Promise<ApiTask | undefined> {
 	const cur: Record<string, unknown> = { ...(await getTask(list, id)) };
 	for (const f of fields) delete cur[f];
 	Object.assign(cur, set);
-	return gwsJson(
+	return gwsMutate(
+		dry,
 		[
 			'tasks',
 			'tasks',
@@ -380,12 +383,15 @@ Usage
 Options
   --json, -j   Compact JSON
   --yes, -y    Required for delete
+  --dry-run, -n  create/rename/delete: print the gws call, change nothing
 		`.trimStart(),
 		{
 			importMeta: import.meta,
 			argv,
+			allowUnknownFlags: false,
 			flags: {
 				...helpFlag,
+				...dryFlag,
 				json: common.json,
 				yes: { type: 'boolean', shortFlag: 'y', default: false }
 			}
@@ -402,17 +408,20 @@ Options
 		} else if (sub === 'create') {
 			const title = rest.join(' ').trim();
 			if (!title) exit('Provide a title');
-			const l = await gwsJson(
+			const l = await gwsMutate(
+				flags.dryRun,
 				['tasks', 'tasklists', 'insert', '--json', JSON.stringify({ title })],
 				taskListSchema
 			);
+			if (!l) return;
 			out({ id: l.id, title: l.title }, flags.json, `Created ${l.id} ${l.title}`);
 		} else if (sub === 'rename') {
 			const title = rest.slice(1).join(' ').trim();
 			if (!rest[0] || !title)
 				exit('Usage: lists rename "<list>" <new title> (quote multi-word list)');
 			const id = await resolveList(rest[0], { exact: true });
-			const l = await gwsJson(
+			const l = await gwsMutate(
+				flags.dryRun,
 				[
 					'tasks',
 					'tasklists',
@@ -424,16 +433,19 @@ Options
 				],
 				taskListSchema
 			);
+			if (!l) return;
 			out({ id: l.id, title: l.title }, flags.json, `Renamed ${l.id} ${l.title}`);
 		} else if (sub === 'delete') {
 			if (!rest[0] || rest.length > 1)
 				exit('Usage: lists delete <list> --yes (quote multi-word list titles)');
-			requireYes(flags.yes, 'delete a list');
+			if (!flags.dryRun) requireYes(flags.yes, 'delete a list');
 			const id = await resolveList(rest[0], { exact: true });
-			await gwsJson(
+			await gwsMutate(
+				flags.dryRun,
 				['tasks', 'tasklists', 'delete', '--params', JSON.stringify({ tasklist: id })],
 				z.unknown()
 			);
+			if (flags.dryRun) return;
 			out({ deleted: id }, flags.json, `Deleted list ${id}`);
 		} else exit(`Unknown lists subcommand "${sub}"`);
 	});
@@ -460,7 +472,7 @@ Options
 
 Dates: YYYY-MM-DD, today, tomorrow, +Nd (tz: --tz, else $TZ, else system: ${SYSTEM_TZ})
 		`.trimStart(),
-		{ importMeta: import.meta, argv, flags: { ...common, ...widen } }
+		{ importMeta: import.meta, argv, allowUnknownFlags: false, flags: { ...common, ...widen } }
 	);
 	if (flags.help) showHelp(0);
 	useTz(flags.tz);
@@ -498,7 +510,7 @@ Options
   --max, -m <n>        Max results (default 50)
   --json, -j  --full, -F
 		`.trimStart(),
-		{ importMeta: import.meta, argv, flags: { ...common, ...widen } }
+		{ importMeta: import.meta, argv, allowUnknownFlags: false, flags: { ...common, ...widen } }
 	);
 	if (flags.help) showHelp(0);
 	useTz(flags.tz);
@@ -530,7 +542,7 @@ async function runGet(argv: string[]) {
 Usage
   $ gtasks-api get <id> [--list <list>] [-j] [-F]
 		`.trimStart(),
-		{ importMeta: import.meta, argv, flags: common }
+		{ importMeta: import.meta, argv, allowUnknownFlags: false, flags: common }
 	);
 	if (flags.help) showHelp(0);
 	const id = input[0]?.trim();
@@ -557,13 +569,16 @@ Options
   --tz <iana>         Timezone for relative dates (default $TZ / system)
   --notes <text>      Notes
   --parent <id>       Create as subtask of this task
+  --dry-run, -n       Print the gws call; create nothing
   --json, -j
 		`.trimStart(),
 		{
 			importMeta: import.meta,
 			argv,
+			allowUnknownFlags: false,
 			flags: {
 				...common,
+				...dryFlag,
 				due: { type: 'string', default: '' },
 				time: { type: 'string', default: '' },
 				notes: { type: 'string', default: '' },
@@ -586,7 +601,8 @@ Options
 			...(flags.notes && { notes: flags.notes }),
 			...(flags.due && { due: toRfc(parseDue(flags.due)) })
 		};
-		const t = await gwsJson(
+		const t = await gwsMutate(
+			flags.dryRun,
 			[
 				'tasks',
 				'tasks',
@@ -598,7 +614,7 @@ Options
 			],
 			taskSchema
 		);
-		printOne(toOut(t, true), flags.json);
+		if (t) printOne(toOut(t, true), flags.json);
 	});
 }
 
@@ -618,13 +634,16 @@ Options
   --clear-due         Remove due date
   --clear-time        Remove ' @ HH:MM' title suffix
   --clear-notes       Remove notes
+  --dry-run, -n       Print the gws call; change nothing (still reads the task)
   --json, -j
 		`.trimStart(),
 		{
 			importMeta: import.meta,
 			argv,
+			allowUnknownFlags: false,
 			flags: {
 				...common,
+				...dryFlag,
 				title: { type: 'string', default: '' },
 				notes: { type: 'string', default: '' },
 				due: { type: 'string', default: '' },
@@ -678,9 +697,9 @@ Options
 			});
 		}
 		const t = clear.length
-			? await clearFields(list, id, clear, body)
-			: await patchTask(list, id, body);
-		printOne(toOut(t, true), flags.json);
+			? await clearFields(list, id, clear, body, flags.dryRun)
+			: await patchTask(list, id, body, flags.dryRun);
+		if (t) printOne(toOut(t, true), flags.json);
 	});
 }
 
@@ -689,9 +708,14 @@ function statusRunner(name: 'done' | 'undone') {
 		const { flags, input, showHelp } = meow(
 			`
 Usage
-  $ gtasks-api ${name} <id> [--list <list>] [-j]
+  $ gtasks-api ${name} <id> [--list <list>] [--dry-run] [-j]
 			`.trimStart(),
-			{ importMeta: import.meta, argv, flags: common }
+			{
+				importMeta: import.meta,
+				argv,
+				allowUnknownFlags: false,
+				flags: { ...common, ...dryFlag }
+			}
 		);
 		if (flags.help) showHelp(0);
 		const id = input[0]?.trim();
@@ -703,9 +727,9 @@ Usage
 			const list = await resolveList(flags.list);
 			const t =
 				name === 'done'
-					? await patchTask(list, id, { status: 'completed' })
-					: await clearFields(list, id, ['completed'], { status: 'needsAction' });
-			printOne(toOut(t, false), flags.json);
+					? await patchTask(list, id, { status: 'completed' }, flags.dryRun)
+					: await clearFields(list, id, ['completed'], { status: 'needsAction' }, flags.dryRun);
+			if (t) printOne(toOut(t, false), flags.json);
 		});
 	};
 }
@@ -722,13 +746,16 @@ Options
   --top               Promote to top level (no parent)
   --after <id>        Place after this sibling
   --to-list <list>    Move to another list
+  --dry-run, -n       Print the gws call; change nothing
   --json, -j
 		`.trimStart(),
 		{
 			importMeta: import.meta,
 			argv,
+			allowUnknownFlags: false,
 			flags: {
 				...common,
+				...dryFlag,
 				parent: { type: 'string', default: '' },
 				after: { type: 'string', default: '' },
 				toList: { type: 'string', default: '' },
@@ -748,7 +775,8 @@ Options
 	await wrap('Move', async () => {
 		const list = await resolveList(flags.list);
 		const dest = flags.toList ? await resolveList(flags.toList) : undefined;
-		const t = await gwsJson(
+		const t = await gwsMutate(
+			flags.dryRun,
 			[
 				'tasks',
 				'tasks',
@@ -764,7 +792,7 @@ Options
 			],
 			taskSchema
 		);
-		printOne(toOut(t, false), flags.json);
+		if (t) printOne(toOut(t, false), flags.json);
 	});
 }
 
@@ -772,12 +800,13 @@ async function runDelete(argv: string[]) {
 	const { flags, input, showHelp } = meow(
 		`
 Usage
-  $ gtasks-api delete <id> --yes [--list <list>]
+  $ gtasks-api delete <id> --yes [--list <list>] [--dry-run]
 		`.trimStart(),
 		{
 			importMeta: import.meta,
 			argv,
-			flags: { ...common, yes: { type: 'boolean', shortFlag: 'y', default: false } }
+			allowUnknownFlags: false,
+			flags: { ...common, ...dryFlag, yes: { type: 'boolean', shortFlag: 'y', default: false } }
 		}
 	);
 	if (flags.help) showHelp(0);
@@ -786,13 +815,15 @@ Usage
 		showHelp(1);
 		exit('Provide a task id');
 	}
-	requireYes(flags.yes, 'delete a task');
+	if (!flags.dryRun) requireYes(flags.yes, 'delete a task');
 	await wrap('Delete', async () => {
 		const list = await resolveList(flags.list);
-		await gwsJson(
+		await gwsMutate(
+			flags.dryRun,
 			['tasks', 'tasks', 'delete', '--params', JSON.stringify({ tasklist: list, task: id })],
 			z.unknown()
 		);
+		if (flags.dryRun) return;
 		out({ deleted: id }, flags.json, `Deleted ${id}`);
 	});
 }
@@ -801,24 +832,27 @@ async function runClear(argv: string[]) {
 	const { flags, showHelp } = meow(
 		`
 Usage
-  $ gtasks-api clear-completed --yes [--list <list>]
+  $ gtasks-api clear-completed --yes [--list <list>] [--dry-run]
 
 Hides all completed tasks in the list.
 		`.trimStart(),
 		{
 			importMeta: import.meta,
 			argv,
-			flags: { ...common, yes: { type: 'boolean', shortFlag: 'y', default: false } }
+			allowUnknownFlags: false,
+			flags: { ...common, ...dryFlag, yes: { type: 'boolean', shortFlag: 'y', default: false } }
 		}
 	);
 	if (flags.help) showHelp(0);
-	requireYes(flags.yes, 'clear completed tasks');
+	if (!flags.dryRun) requireYes(flags.yes, 'clear completed tasks');
 	await wrap('Clear', async () => {
 		const list = flags.list ? await resolveList(flags.list, { exact: true }) : '@default';
-		await gwsJson(
+		await gwsMutate(
+			flags.dryRun,
 			['tasks', 'tasks', 'clear', '--params', JSON.stringify({ tasklist: list })],
 			z.unknown()
 		);
+		if (flags.dryRun) return;
 		out({ cleared: list }, flags.json, `Cleared completed tasks in ${list}`);
 	});
 }
@@ -861,6 +895,8 @@ List writes
   lists create <title>
   lists rename <list> <title>
   lists delete <list> --yes
+
+Writes all take --dry-run (-n): print the gws call, change nothing.
 
 Examples
   $ gtasks-api list -j

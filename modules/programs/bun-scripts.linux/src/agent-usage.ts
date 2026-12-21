@@ -363,6 +363,7 @@ Examples
 	`.trimStart(),
 	{
 		importMeta: import.meta,
+		allowUnknownFlags: false,
 		flags: { ...helpFlag, table: { type: 'boolean', shortFlag: 't', default: false } }
 	}
 );
