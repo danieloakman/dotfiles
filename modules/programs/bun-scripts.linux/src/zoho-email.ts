@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from 'fs';
 import { dirname, isAbsolute, relative, resolve } from 'path';
 import meow from 'meow';
-import { dryFlag, exit, helpFlag } from './utils/cli';
+import { dryFlag, exit, helpFlag, rejectLeadingUnknownFlags } from './utils/cli';
 import {
 	isPlanOrPermissionError,
 	summarizeZohoError,
@@ -637,6 +637,7 @@ const runners: Record<string, (argv: string[]) => Promise<void>> = {
 };
 
 if (import.meta.main) {
+	rejectLeadingUnknownFlags(process.argv.slice(2));
 	const cli = meow(
 		`
 Usage

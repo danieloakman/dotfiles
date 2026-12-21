@@ -416,7 +416,7 @@ ${composeHelp}  --no-quote          reply: do not quote the original
 Examples
   $ gmail-api ${cmd}${needsId ? ' 18c2f1a2b3c4d5e6' : ''} ${kind === 'forward' || kind === 'new' ? '--to a@b.com ' : ''}--body "Thanks" --dry-run
 		`.trimStart(),
-		{ importMeta: import.meta, argv: foldStdinArgs(argv), flags: compose }
+		{ importMeta: import.meta, allowUnknownFlags: false, argv: foldStdinArgs(argv), flags: compose }
 	);
 	if (flags.help) showHelp(0);
 	if (needsId && !input[0]) showHelp(1);
@@ -531,6 +531,7 @@ Options
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv: foldStdinArgs(argv),
 			flags: {
 				...compose,
@@ -687,6 +688,7 @@ Options
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv: foldStdinArgs(argv),
 			flags: {
 				...compose,
@@ -917,6 +919,7 @@ Options
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv: foldStdinArgs(argv),
 			flags: {
 				...base,
@@ -987,7 +990,7 @@ Options
   --dry-run, -n  Show what would change
   --json, -j     Compact JSON
 		`.trimStart(),
-		{ importMeta: import.meta, argv, flags: { ...base, ...labelFlags } }
+		{ importMeta: import.meta, allowUnknownFlags: false, argv, flags: { ...base, ...labelFlags } }
 	);
 	if (flags.help) showHelp(0);
 	const [sub, id] = input;
@@ -1043,6 +1046,7 @@ Options
 		`.trimStart(),
 		{
 			importMeta: import.meta,
+			allowUnknownFlags: false,
 			argv: foldStdinArgs(argv),
 			flags: {
 				...base,

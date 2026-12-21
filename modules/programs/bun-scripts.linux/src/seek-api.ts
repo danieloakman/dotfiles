@@ -1,5 +1,5 @@
 import meow from 'meow';
-import { exit, helpFlag } from './utils/cli';
+import { exit, helpFlag, rejectLeadingUnknownFlags } from './utils/cli';
 import {
 	SALARY_TYPES,
 	SORT_MODES,
@@ -210,6 +210,7 @@ Examples
 }
 
 if (import.meta.main) {
+	rejectLeadingUnknownFlags(process.argv.slice(2));
 	const cli = meow(
 		`
 Usage

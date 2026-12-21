@@ -278,6 +278,12 @@ async function list() {
 }
 
 async function edit(dry: boolean) {
+	if (dry) {
+		console.log(
+			`Dry run: would open $EDITOR on ${EDIT_FILE} (CSV of the Expenses tab), then save changed rows back via gws`
+		);
+		return;
+	}
 	const beforeRows = await fetchRows();
 	await Bun.write(EDIT_FILE, toCsv(beforeRows));
 

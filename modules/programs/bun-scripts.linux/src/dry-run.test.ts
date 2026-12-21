@@ -151,14 +151,15 @@ describe('--dry-run makes no mutating call', () => {
 		expect(mutating(r.calls)).toEqual([]);
 		expect(r.calls.length).toBeGreaterThan(0); // the read still happens
 
-		// `true` as EDITOR leaves the CSV unchanged -> no save either way; use sed to change it.
+		const marker = join(dir, 'editor-ran');
 		const ed = join(bin, 'ed.sh');
-		writeFileSync(ed, '#!/bin/sh\nsed -i "s/Dan/Trotty/" "$1"\n');
+		writeFileSync(ed, `#!/bin/sh\ntouch "${marker}"\n`);
 		chmodSync(ed, 0o755);
 		r = await run('expenses-spreadsheet', ['edit', '-n'], { EDITOR: ed });
 		expect(r.code).toBe(0);
-		expect(r.stdout).toContain('Would save');
-		expect(mutating(r.calls)).toEqual([]);
+		expect(r.stdout).toContain('Dry run');
+		expect(existsSync(marker)).toBe(false);
+		expect(r.calls).toEqual([]);
 	});
 
 	it('gtasks-api writes', async () => {
@@ -337,4 +338,39 @@ describe('--dry-run makes no mutating call', () => {
 		expect(downloads).toEqual([]);
 		expect(existsSync(dest)).toBe(false);
 	});
+});
+
+describe('gmail-api', () => {
+	for (const c of [
+		['trash', 'x'],
+		['untrash', 'x'],
+		['delete', 'x', '--yes'],
+		['send', '--to', 'a@b.c', '--subject', 's', '--body', 'b'],
+		['search', 'x'],
+		['read', 'x'],
+		['labels']
+	])
+		it(`${c[0]} rejects --bogus without calling gws`, async () => {
+			const r = await run('gmail-api', [...c, '--bogus']);
+			expect(r.code).not.toBe(0);
+			expect(r.stderr).toContain('bogus');
+			expect(r.calls).toEqual([]);
+		});
+});
+
+describe('leading unknown flags before the subcommand', () => {
+	for (const [script, args] of [
+		['zoho-crm', ['list', 'leads']],
+		['zoho-email', ['probe']],
+		['gcal-api', ['list']],
+		['gmail-api', ['labels']],
+		['gtasks-api', ['list']],
+		['seek-api', ['search', 'x']]
+	] as [string, string[]][])
+		it(`${script} --bogus <cmd> errors with Unknown flag`, async () => {
+			const r = await run(script, ['--bogus', ...args]);
+			expect(r.code).not.toBe(0);
+			expect(r.stderr).toContain('Unknown flag');
+			expect(r.calls).toEqual([]);
+		});
 });

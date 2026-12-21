@@ -1,6 +1,6 @@
 #! bun
 import meow from 'meow';
-import { dryFlag, exit, helpFlag } from './utils/cli';
+import { dryFlag, exit, helpFlag, rejectLeadingUnknownFlags } from './utils/cli';
 import { zohoJson, zohoMutate } from './utils/zoho-http';
 import { ZOHO_CRM_API_VERSION, ZOHO_REGION } from './utils/zoho-region';
 
@@ -250,6 +250,7 @@ async function runList(argv: string[]) {
 Usage
   $ zoho-crm list <module> [options]
 
+Writes (create, update) take --dry-run / -n: print the request, change nothing.
 Modules: ${CRM_MODULES.join(', ')}
 
 Options
@@ -455,6 +456,7 @@ const runners: Record<string, (argv: string[]) => Promise<void>> = {
 };
 
 if (import.meta.main) {
+	rejectLeadingUnknownFlags(process.argv.slice(2));
 	const cli = meow(
 		`
 Usage
@@ -467,6 +469,7 @@ Commands (no delete)
   create <module> --data {}  Insert
   update <module> <id> --data {}  Update
 
+Writes (create, update) take --dry-run / -n: print the request, change nothing.
 Modules: ${CRM_MODULES.join(', ')}
 Region: ${ZOHO_REGION.id} (${ZOHO_REGION.crmApiBase})
 Output: JSON by default; --table / -t for a concise table.

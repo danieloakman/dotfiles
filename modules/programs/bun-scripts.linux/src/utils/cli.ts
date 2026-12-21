@@ -20,3 +20,18 @@ export const dryFlag = {
 		default: false
 	}
 };
+
+/**
+ * Dispatcher meow calls must tolerate subcommand flags, so reject only unknown flags
+ * placed before the subcommand (e.g. `tool --bogus list`).
+ */
+export function rejectLeadingUnknownFlags(
+	argv: string[],
+	known: string[] = ['-h', '--help']
+): void {
+	for (const a of argv) {
+		if (!a.startsWith('-')) return;
+		if (a === '--') return;
+		if (!known.includes(a.split('=')[0]!)) exit(`Unknown flag\n${a.split('=')[0]}`, 2);
+	}
+}
