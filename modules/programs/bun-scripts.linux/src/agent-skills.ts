@@ -236,7 +236,8 @@ function gitToplevel(): string | null {
 function resolveTarget(output: string | undefined, required = true, global = false): Target | null {
 	if (global) {
 		if (output) exit('agent-skills: --global and -o/--output are mutually exclusive');
-		return { dir: join(homedir(), '.claude', 'skills') };
+		const home = homedir();
+		return { dir: join(home, '.agents', 'skills'), mirrorRoot: home };
 	}
 	if (output) return { dir: resolve(output.replace(/^~(?=$|\/)/, homedir())) };
 	const top = gitToplevel();
@@ -392,7 +393,7 @@ export function installCandidates(store: Store, t: Target): string[] {
 		.filter((n) => ![n, ...store[n]!.previousNames].some((o) => present(join(t.dir, o))));
 }
 
-/** HM links `global-skills` into ~/.claude/skills; never touch them there. */
+/** HM links `global-skills` into ~/.claude/skills (the -g mirror); never touch them there. */
 function refuseHm(f: Flags, ...names: string[]): void {
 	const hit = f.global ? names.find((n) => globalSkills.has(n)) : undefined;
 	if (hit)
@@ -655,7 +656,7 @@ if (import.meta.main) {
 
   Options
     -o, --output <dir>  target skills dir (copy only, no .claude mirror)
-    -g, --global        target ~/.claude/skills (copy only; not with -o)
+    -g, --global        target ~/.agents/skills + ~/.claude/skills mirror (all agents; not with -o)
     -i, --interactive   pick skills in a multiselect (install, update; needs a TTY;
                         no names, --force or --missing)
     --dmi               set disable-model-invocation on every skill touched

@@ -245,24 +245,28 @@ describe('--global', () => {
 		const m = JSON.parse(readFileSync(manifest, 'utf8'));
 		writeFileSync(manifest, JSON.stringify({ ...m, globalSkills: globals }));
 		const home = join(root, 'home');
-		const dir = join(home, '.claude', 'skills');
+		const dir = join(home, '.agents', 'skills');
 		mkdirSync(dir, { recursive: true });
+		mkdirSync(join(home, '.claude', 'skills'), { recursive: true });
 		const run = (...a: string[]) =>
 			Bun.spawnSync(['bun', SCRIPT, ...a], {
 				env: { ...process.env, HOME: home, AGENT_SKILLS_MANIFEST: manifest },
 				stdin: 'ignore'
 			});
-		return { run, dir, home, root };
+		return { run, dir, home, root, claude: join(home, '.claude', 'skills') };
 	}
 
-	test('installs, lists, updates and removes in ~/.claude/skills; rejects -o', () => {
-		const { run, dir, root } = gsetup();
+	test('installs, lists, updates and removes in ~/.agents/skills + .claude mirror; rejects -o', () => {
+		const { run, dir, root, claude } = gsetup();
 		expect(run('install', 'a', '-g').exitCode).toBe(0);
 		expect(existsSync(join(dir, 'a', 'SKILL.md'))).toBe(true);
+		expect(existsSync(join(claude, 'a', 'SKILL.md'))).toBe(true);
+		expect(lstatSync(join(claude, 'a')).isSymbolicLink()).toBe(true);
 		expect(run('ls', '-g').stdout.toString()).toContain('installed in ' + dir);
 		expect(run('update', '-g').exitCode).toBe(0);
 		expect(run('remove', 'a', '-g').exitCode).toBe(0);
 		expect(existsSync(join(dir, 'a'))).toBe(false);
+		expect(existsSync(join(claude, 'a'))).toBe(false);
 		expect(run('install', 'b', '-g', '-o', root).exitCode).not.toBe(0);
 	});
 
@@ -275,7 +279,7 @@ describe('--global', () => {
 	});
 
 	test('refuses HM-managed global skills and leaves their symlinks untouched', () => {
-		const { run, dir, root } = gsetup(['a']);
+		const { run, root, claude: dir } = gsetup(['a']);
 		const target = join(root, 'hm-target');
 		mkdirSync(target);
 		writeFileSync(join(target, 'SKILL.md'), 'hm\n');

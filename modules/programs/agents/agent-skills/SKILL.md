@@ -46,7 +46,7 @@ agent-skills list|ls               # store inventory ([global] = HM-linked) + in
 Flags:
 
 - `-o` / `--output <dir>`: target skills dir (copy only; no `.claude` mirror)
-- `-g` / `--global`: target `~/.claude/skills` (copy only; no mirror; not with `-o`). Install globally only with Daniel's explicit approval.
+- `-g` / `--global`: target every agent's user dir: copy in `~/.agents/skills` (Pi, OpenCode, Grok, Cursor, Codex read it) + symlink mirror in `~/.claude/skills` (Claude Code, OpenCode, Cursor); all commands act on both; not with `-o`. Install globally only with Daniel's explicit approval.
 - `-i` / `--interactive` (install, update): multiselect picker (install omits global skills; needs a TTY; default none selected; cancel or Enter with none selected is a no-op). Not with names, `--force` or `--missing`.
   - install: lists store skills not yet installed (previous names count as installed)
   - update: lists installed skills that differ from the store or were renamed; rows show `changed` / `renamed was <old>` and a trailing `dmi` if the installed copy has DMI
