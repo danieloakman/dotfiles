@@ -5,6 +5,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	readdirSync,
 	symlinkSync,
 	writeFileSync
 } from 'fs';
@@ -299,5 +300,33 @@ describe('--global', () => {
 		expect(run('update', '-g').exitCode).toBe(0);
 		expect(lstatSync(join(dir, 'a')).isSymbolicLink()).toBe(true);
 		expect(readFileSync(join(target, 'SKILL.md'), 'utf8')).toBe('hm\n');
+	});
+
+	test('legacy real dirs in ~/.claude/skills: ls lists, remove -g deletes, HM names untouched', () => {
+		const { run, claude } = gsetup(['b']);
+		for (const n of ['a', 'b']) {
+			mkdirSync(join(claude, n));
+			writeFileSync(join(claude, n, 'SKILL.md'), 'old\n');
+		}
+		const ls = run('ls', '-g').stdout.toString();
+		expect(ls).toContain('legacy copies');
+		expect(ls).toMatch(/legacy copies[^\n]*\n {2}a\n/);
+		expect(run('remove', 'a', '-g', '--dry-run').exitCode).toBe(0);
+		expect(existsSync(join(claude, 'a'))).toBe(true);
+		expect(run('remove', 'a', '-g').exitCode).toBe(0);
+		expect(existsSync(join(claude, 'a'))).toBe(false);
+		expect(run('remove', 'b', '-g').exitCode).not.toBe(0);
+		expect(existsSync(join(claude, 'b', 'SKILL.md'))).toBe(true);
+	});
+
+	test('--force replaces a real mirror dir and leaves no backup', () => {
+		const { run, claude } = gsetup();
+		mkdirSync(join(claude, 'a'));
+		writeFileSync(join(claude, 'a', 'SKILL.md'), 'old\n');
+		expect(run('install', 'a', '-g').exitCode).not.toBe(0);
+		expect(existsSync(join(claude, 'a', 'SKILL.md'))).toBe(true);
+		expect(run('install', 'a', '-g', '--force').exitCode).toBe(0);
+		expect(lstatSync(join(claude, 'a')).isSymbolicLink()).toBe(true);
+		expect(readdirSync(claude).filter((n) => n.includes('.bak-'))).toEqual([]);
 	});
 });
