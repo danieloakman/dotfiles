@@ -14,7 +14,7 @@ let
       sha256 = "sha256-fc5+qmchp1IQ/rQP1olWKC1eC4VdYhaB7YYzC3+JBe0=";
     })
     + "/skills";
-  # Ponytail (MIT, https://github.com/DietrichGebert/ponytail); each SKILL.md carries license/homepage.
+  # Ponytail (MIT, https://github.com/DietrichGebert/ponytail/tree/c01848810e995f356b91dfcf5d1d24fa8c5dda67/.openclaw/skills); each SKILL.md carries license/homepage.
   ponytailSkills =
     (pkgs.fetchFromGitHub {
       owner = "DietrichGebert";

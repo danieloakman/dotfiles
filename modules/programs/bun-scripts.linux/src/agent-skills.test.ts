@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	symlinkSync,
+	writeFileSync
+} from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -232,20 +240,60 @@ describe('command aliases', () => {
 });
 
 describe('--global', () => {
-	test('installs into ~/.claude/skills; rejects -o', () => {
+	function gsetup(globals: string[] = []) {
 		const { manifest, root } = setup();
+		const m = JSON.parse(readFileSync(manifest, 'utf8'));
+		writeFileSync(manifest, JSON.stringify({ ...m, globalSkills: globals }));
 		const home = join(root, 'home');
-		mkdirSync(home);
+		const dir = join(home, '.claude', 'skills');
+		mkdirSync(dir, { recursive: true });
 		const run = (...a: string[]) =>
 			Bun.spawnSync(['bun', SCRIPT, ...a], {
 				env: { ...process.env, HOME: home, AGENT_SKILLS_MANIFEST: manifest },
 				stdin: 'ignore'
 			});
+		return { run, dir, home, root };
+	}
+
+	test('installs, lists, updates and removes in ~/.claude/skills; rejects -o', () => {
+		const { run, dir, root } = gsetup();
 		expect(run('install', 'a', '-g').exitCode).toBe(0);
-		expect(existsSync(join(home, '.claude', 'skills', 'a', 'SKILL.md'))).toBe(true);
-		expect(run('ls', '-g').stdout.toString()).toContain(
-			'installed in ' + join(home, '.claude', 'skills')
-		);
+		expect(existsSync(join(dir, 'a', 'SKILL.md'))).toBe(true);
+		expect(run('ls', '-g').stdout.toString()).toContain('installed in ' + dir);
+		expect(run('update', '-g').exitCode).toBe(0);
+		expect(run('remove', 'a', '-g').exitCode).toBe(0);
+		expect(existsSync(join(dir, 'a'))).toBe(false);
 		expect(run('install', 'b', '-g', '-o', root).exitCode).not.toBe(0);
+	});
+
+	test('--dry-run writes nothing', () => {
+		const { run, dir } = gsetup();
+		const r = run('install', 'a', '-g', '--dry-run');
+		expect(r.exitCode).toBe(0);
+		expect(r.stdout.toString()).toContain('Dry run');
+		expect(existsSync(join(dir, 'a'))).toBe(false);
+	});
+
+	test('refuses HM-managed global skills and leaves their symlinks untouched', () => {
+		const { run, dir, root } = gsetup(['a']);
+		const target = join(root, 'hm-target');
+		mkdirSync(target);
+		writeFileSync(join(target, 'SKILL.md'), 'hm\n');
+		symlinkSync(target, join(dir, 'a'));
+		for (const args of [
+			['install', 'a', '-g'],
+			['install', 'a', '-g', '--force'],
+			['remove', 'a', '-g'],
+			['update', 'a', '-g']
+		]) {
+			const r = run(...args);
+			expect(r.exitCode).not.toBe(0);
+			expect(r.stderr.toString()).toContain('Home Manager-managed');
+		}
+		// bulk update skips it
+		expect(run('install', 'b', '-g').exitCode).toBe(0);
+		expect(run('update', '-g').exitCode).toBe(0);
+		expect(lstatSync(join(dir, 'a')).isSymbolicLink()).toBe(true);
+		expect(readFileSync(join(target, 'SKILL.md'), 'utf8')).toBe('hm\n');
 	});
 });

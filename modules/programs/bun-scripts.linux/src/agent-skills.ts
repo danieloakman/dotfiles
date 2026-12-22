@@ -392,6 +392,13 @@ export function installCandidates(store: Store, t: Target): string[] {
 		.filter((n) => ![n, ...store[n]!.previousNames].some((o) => present(join(t.dir, o))));
 }
 
+/** HM links `global-skills` into ~/.claude/skills; never touch them there. */
+function refuseHm(f: Flags, ...names: string[]): void {
+	const hit = f.global ? names.find((n) => globalSkills.has(n)) : undefined;
+	if (hit)
+		exit(`agent-skills: ${hit} is Home Manager-managed (global-skills); refusing with --global`);
+}
+
 async function cmdInstall(names: string[], f: Flags): Promise<void> {
 	const store = loadStore();
 	const t = resolveTarget(f.output, true, f.global)!;
@@ -407,6 +414,7 @@ async function cmdInstall(names: string[], f: Flags): Promise<void> {
 	} else if (!names.length) exit('agent-skills: install needs at least one skill name');
 	for (const name of names) {
 		const sname = lookupRequest(store, name);
+		refuseHm(f, name, sname);
 		const olds = oldDirs(sname);
 		if (f.missing && (olds.length || present(join(t.dir, sname)))) {
 			console.log(`skip ${sname} (already installed)`);
@@ -454,7 +462,7 @@ async function cmdUpdate(names: string[], f: Flags): Promise<void> {
 	const t = resolveTarget(f.output, true, f.global)!;
 	let pairs: [string, string][];
 	if (f.interactive) {
-		const cands = changedPairs(store, t);
+		const cands = changedPairs(store, t).filter((c) => !(f.global && globalSkills.has(c.sname)));
 		if (!cands.length) return void console.log('nothing to update');
 		const picked = await pick(
 			'Update skills',
@@ -466,6 +474,7 @@ async function cmdUpdate(names: string[], f: Flags): Promise<void> {
 	} else if (names.length) {
 		pairs = names.flatMap((name) => {
 			const sname = lookupRequest(store, name);
+			refuseHm(f, name, sname);
 			const cands = installedNames(t).filter((n) => resolveInstalled(store, n) === sname);
 			if (!cands.length) exit(`agent-skills: ${sname} is not installed in ${t.dir}`);
 			return cands.map((c) => [c, sname] as [string, string]);
@@ -473,7 +482,7 @@ async function cmdUpdate(names: string[], f: Flags): Promise<void> {
 	} else {
 		pairs = installedNames(t).flatMap((n) => {
 			const s = resolveInstalled(store, n);
-			return s ? [[n, s] as [string, string]] : [];
+			return s && !(f.global && globalSkills.has(s)) ? [[n, s] as [string, string]] : [];
 		});
 	}
 	if (!pairs.length) return void console.log('nothing to update');
@@ -586,6 +595,7 @@ function cmdRemove(names: string[], f: Flags): void {
 	const t = resolveTarget(f.output, true, f.global)!;
 	for (const name of names) {
 		const sname = resolveInstalled(store, name) ?? name;
+		refuseHm(f, name, sname);
 		const cands = new Set([name, sname, ...(store[sname]?.previousNames ?? [])]);
 		const found = [...cands].filter((n) => present(join(t.dir, n)));
 		if (!found.length) exit(`agent-skills: ${name} is not installed in ${t.dir}`);
