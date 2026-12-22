@@ -14,6 +14,15 @@ let
       sha256 = "sha256-fc5+qmchp1IQ/rQP1olWKC1eC4VdYhaB7YYzC3+JBe0=";
     })
     + "/skills";
+  # Ponytail (MIT, https://github.com/DietrichGebert/ponytail); each SKILL.md carries license/homepage.
+  ponytailSkills =
+    (pkgs.fetchFromGitHub {
+      owner = "DietrichGebert";
+      repo = "ponytail";
+      rev = "c01848810e995f356b91dfcf5d1d24fa8c5dda67";
+      sha256 = "sha256-HEOaEVuNmyjMYNSpZwHJxjfgYRbBqvaqqzYOs4zl7g8=";
+    })
+    + "/.openclaw/skills";
   # Other skill repos that could be added in the future:
   # https://github.com/deepakness/google-ai-search-optimization - AI search optimization and general SEO
 in
@@ -79,6 +88,9 @@ in
         handoff = mattpocockSkills + "/productivity/handoff";
         retro = mattpocockSkills + "/engineering/retro";
         writing-for-agents = mattpocockSkills + "/productivity/writing-for-agents";
+        ponytail = ponytailSkills + "/ponytail";
+        ponytail-audit = ponytailSkills + "/ponytail-audit";
+        ponytail-debt = ponytailSkills + "/ponytail-debt";
         "ui-design-brain" = pkgs.fetchFromGitHub {
           # https://github.com/carmahhawwari/ui-design-brain/tree/38f04c5a1dee55d99c686a16643cef4e2ce0f7a2
           owner = "carmahhawwari";

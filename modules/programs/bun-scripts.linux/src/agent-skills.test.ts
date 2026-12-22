@@ -230,3 +230,22 @@ describe('command aliases', () => {
 		expect(r.stderr.toString()).toContain('TTY');
 	});
 });
+
+describe('--global', () => {
+	test('installs into ~/.claude/skills; rejects -o', () => {
+		const { manifest, root } = setup();
+		const home = join(root, 'home');
+		mkdirSync(home);
+		const run = (...a: string[]) =>
+			Bun.spawnSync(['bun', SCRIPT, ...a], {
+				env: { ...process.env, HOME: home, AGENT_SKILLS_MANIFEST: manifest },
+				stdin: 'ignore'
+			});
+		expect(run('install', 'a', '-g').exitCode).toBe(0);
+		expect(existsSync(join(home, '.claude', 'skills', 'a', 'SKILL.md'))).toBe(true);
+		expect(run('ls', '-g').stdout.toString()).toContain(
+			'installed in ' + join(home, '.claude', 'skills')
+		);
+		expect(run('install', 'b', '-g', '-o', root).exitCode).not.toBe(0);
+	});
+});

@@ -233,7 +233,11 @@ function gitToplevel(): string | null {
 	}
 }
 
-function resolveTarget(output: string | undefined, required = true): Target | null {
+function resolveTarget(output: string | undefined, required = true, global = false): Target | null {
+	if (global) {
+		if (output) exit('agent-skills: --global and -o/--output are mutually exclusive');
+		return { dir: join(homedir(), '.claude', 'skills') };
+	}
 	if (output) return { dir: resolve(output.replace(/^~(?=$|\/)/, homedir())) };
 	const top = gitToplevel();
 	if (top) return { dir: join(top, '.agents', 'skills'), mirrorRoot: top };
@@ -334,6 +338,7 @@ type DmiMode = 'set' | 'clear' | 'preserve';
 
 interface Flags {
 	output?: string;
+	global?: boolean;
 	force: boolean;
 	dmi: DmiMode;
 	missing: boolean;
@@ -389,7 +394,7 @@ export function installCandidates(store: Store, t: Target): string[] {
 
 async function cmdInstall(names: string[], f: Flags): Promise<void> {
 	const store = loadStore();
-	const t = resolveTarget(f.output)!;
+	const t = resolveTarget(f.output, true, f.global)!;
 	const oldDirs = (sname: string) =>
 		store[sname]!.previousNames.filter((n) => present(join(t.dir, n)));
 	if (f.interactive) {
@@ -446,7 +451,7 @@ export function updateLabel(
 
 async function cmdUpdate(names: string[], f: Flags): Promise<void> {
 	const store = loadStore();
-	const t = resolveTarget(f.output)!;
+	const t = resolveTarget(f.output, true, f.global)!;
 	let pairs: [string, string][];
 	if (f.interactive) {
 		const cands = changedPairs(store, t);
@@ -563,7 +568,7 @@ function diffOne(
 
 function cmdDiff(name: string | undefined, f: Flags): void {
 	const store = loadStore();
-	const t = resolveTarget(f.output)!;
+	const t = resolveTarget(f.output, true, f.global)!;
 	let names: string[];
 	if (name) {
 		const sname = lookupRequest(store, name);
@@ -578,7 +583,7 @@ function cmdDiff(name: string | undefined, f: Flags): void {
 function cmdRemove(names: string[], f: Flags): void {
 	if (!names.length) exit('agent-skills: remove needs at least one skill name');
 	const store = loadStore();
-	const t = resolveTarget(f.output)!;
+	const t = resolveTarget(f.output, true, f.global)!;
 	for (const name of names) {
 		const sname = resolveInstalled(store, name) ?? name;
 		const cands = new Set([name, sname, ...(store[sname]?.previousNames ?? [])]);
@@ -599,7 +604,7 @@ function cmdRemove(names: string[], f: Flags): void {
 
 function cmdList(f: Flags): void {
 	const store = loadStore();
-	const t = resolveTarget(f.output, false);
+	const t = resolveTarget(f.output, false, f.global);
 	const inst = new Map<string, string | null>();
 	if (t) for (const n of installedNames(t)) inst.set(n, resolveInstalled(store, n));
 	console.log('store:');
@@ -640,6 +645,7 @@ if (import.meta.main) {
 
   Options
     -o, --output <dir>  target skills dir (copy only, no .claude mirror)
+    -g, --global        target ~/.claude/skills (copy only; not with -o)
     -i, --interactive   pick skills in a multiselect (install, update; needs a TTY;
                         no names, --force or --missing)
     --dmi               set disable-model-invocation on every skill touched
@@ -650,7 +656,7 @@ if (import.meta.main) {
     -n, --dry-run       install/update/remove: print what would change, touch nothing
 
   Target: git repo -> .agents/skills (+ .claude/skills/<name> symlink);
-  under ~/.orca/bots/<bot>/ -> <bot>/skills; otherwise -o is required.
+  under ~/.orca/bots/<bot>/ -> <bot>/skills; -g -> ~/.claude/skills; otherwise -o is required.
   Store manifest: $AGENT_SKILLS_MANIFEST
 `,
 		{
@@ -661,6 +667,7 @@ if (import.meta.main) {
 				...helpFlag,
 				...dryFlag,
 				output: { type: 'string', shortFlag: 'o' },
+				global: { type: 'boolean', shortFlag: 'g', default: false },
 				dmi: { type: 'boolean' },
 				interactive: { type: 'boolean', shortFlag: 'i', default: false },
 				force: { type: 'boolean', default: false },
