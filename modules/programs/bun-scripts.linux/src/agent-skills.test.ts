@@ -5,6 +5,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	readdirSync,
 	symlinkSync,
 	writeFileSync
 } from 'fs';
@@ -245,24 +246,28 @@ describe('--global', () => {
 		const m = JSON.parse(readFileSync(manifest, 'utf8'));
 		writeFileSync(manifest, JSON.stringify({ ...m, globalSkills: globals }));
 		const home = join(root, 'home');
-		const dir = join(home, '.claude', 'skills');
+		const dir = join(home, '.agents', 'skills');
 		mkdirSync(dir, { recursive: true });
+		mkdirSync(join(home, '.claude', 'skills'), { recursive: true });
 		const run = (...a: string[]) =>
 			Bun.spawnSync(['bun', SCRIPT, ...a], {
 				env: { ...process.env, HOME: home, AGENT_SKILLS_MANIFEST: manifest },
 				stdin: 'ignore'
 			});
-		return { run, dir, home, root };
+		return { run, dir, home, root, claude: join(home, '.claude', 'skills') };
 	}
 
-	test('installs, lists, updates and removes in ~/.claude/skills; rejects -o', () => {
-		const { run, dir, root } = gsetup();
+	test('installs, lists, updates and removes in ~/.agents/skills + .claude mirror; rejects -o', () => {
+		const { run, dir, root, claude } = gsetup();
 		expect(run('install', 'a', '-g').exitCode).toBe(0);
 		expect(existsSync(join(dir, 'a', 'SKILL.md'))).toBe(true);
+		expect(existsSync(join(claude, 'a', 'SKILL.md'))).toBe(true);
+		expect(lstatSync(join(claude, 'a')).isSymbolicLink()).toBe(true);
 		expect(run('ls', '-g').stdout.toString()).toContain('installed in ' + dir);
 		expect(run('update', '-g').exitCode).toBe(0);
 		expect(run('remove', 'a', '-g').exitCode).toBe(0);
 		expect(existsSync(join(dir, 'a'))).toBe(false);
+		expect(existsSync(join(claude, 'a'))).toBe(false);
 		expect(run('install', 'b', '-g', '-o', root).exitCode).not.toBe(0);
 	});
 
@@ -275,7 +280,7 @@ describe('--global', () => {
 	});
 
 	test('refuses HM-managed global skills and leaves their symlinks untouched', () => {
-		const { run, dir, root } = gsetup(['a']);
+		const { run, root, claude: dir } = gsetup(['a']);
 		const target = join(root, 'hm-target');
 		mkdirSync(target);
 		writeFileSync(join(target, 'SKILL.md'), 'hm\n');
@@ -295,5 +300,33 @@ describe('--global', () => {
 		expect(run('update', '-g').exitCode).toBe(0);
 		expect(lstatSync(join(dir, 'a')).isSymbolicLink()).toBe(true);
 		expect(readFileSync(join(target, 'SKILL.md'), 'utf8')).toBe('hm\n');
+	});
+
+	test('legacy real dirs in ~/.claude/skills: ls lists, remove -g deletes, HM names untouched', () => {
+		const { run, claude } = gsetup(['b']);
+		for (const n of ['a', 'b']) {
+			mkdirSync(join(claude, n));
+			writeFileSync(join(claude, n, 'SKILL.md'), 'old\n');
+		}
+		const ls = run('ls', '-g').stdout.toString();
+		expect(ls).toContain('legacy copies');
+		expect(ls).toMatch(/legacy copies[^\n]*\n {2}a\n/);
+		expect(run('remove', 'a', '-g', '--dry-run').exitCode).toBe(0);
+		expect(existsSync(join(claude, 'a'))).toBe(true);
+		expect(run('remove', 'a', '-g').exitCode).toBe(0);
+		expect(existsSync(join(claude, 'a'))).toBe(false);
+		expect(run('remove', 'b', '-g').exitCode).not.toBe(0);
+		expect(existsSync(join(claude, 'b', 'SKILL.md'))).toBe(true);
+	});
+
+	test('--force replaces a real mirror dir and leaves no backup', () => {
+		const { run, claude } = gsetup();
+		mkdirSync(join(claude, 'a'));
+		writeFileSync(join(claude, 'a', 'SKILL.md'), 'old\n');
+		expect(run('install', 'a', '-g').exitCode).not.toBe(0);
+		expect(existsSync(join(claude, 'a', 'SKILL.md'))).toBe(true);
+		expect(run('install', 'a', '-g', '--force').exitCode).toBe(0);
+		expect(lstatSync(join(claude, 'a')).isSymbolicLink()).toBe(true);
+		expect(readdirSync(claude).filter((n) => n.includes('.bak-'))).toEqual([]);
 	});
 });

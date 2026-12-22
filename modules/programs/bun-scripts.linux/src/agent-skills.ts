@@ -236,7 +236,8 @@ function gitToplevel(): string | null {
 function resolveTarget(output: string | undefined, required = true, global = false): Target | null {
 	if (global) {
 		if (output) exit('agent-skills: --global and -o/--output are mutually exclusive');
-		return { dir: join(homedir(), '.claude', 'skills') };
+		const home = homedir();
+		return { dir: join(home, '.agents', 'skills'), mirrorRoot: home };
 	}
 	if (output) return { dir: resolve(output.replace(/^~(?=$|\/)/, homedir())) };
 	const top = gitToplevel();
@@ -263,11 +264,36 @@ function linkMirror(t: Target, name: string): void {
 	const link = mirrorPath(t, name);
 	if (!link) return;
 	mkdirSync(join(link, '..'), { recursive: true });
-	if (present(link) && !isSymlink(link)) removePath(link);
-	const tmp = join(link, '..', `.${name}.tmp-${process.pid}`);
+	const pid = process.pid;
+	const tmp = join(link, '..', `.${name}.tmp-${pid}`);
+	const bak = join(link, '..', `.${name}.bak-${pid}`);
+	// A real mirror dir (--force) is moved aside, not deleted, until the link is in place.
+	const moved = present(link) && !isSymlink(link);
 	removePath(tmp);
-	symlinkSync(mirrorWant(name), tmp);
-	renameSync(tmp, link);
+	try {
+		if (moved) {
+			removePath(bak);
+			renameSync(link, bak);
+		}
+		symlinkSync(mirrorWant(name), tmp);
+		renameSync(tmp, link);
+	} catch (e) {
+		removePath(tmp);
+		if (moved && present(bak) && !present(link)) renameSync(bak, link);
+		throw e;
+	}
+	if (moved) removePath(bak);
+}
+
+/** `-g` leftovers: real (non-symlink) store-named dirs in ~/.claude/skills, never HM-managed. */
+function legacyGlobalNames(store: Store, t: Target): string[] {
+	const root = t.mirrorRoot && join(t.mirrorRoot, '.claude', 'skills');
+	if (!root || !isDir(root)) return [];
+	return readdirSync(root)
+		.filter((n) => !n.startsWith('.') && !globalSkills.has(n))
+		.filter((n) => !isSymlink(join(root, n)) && isFile(join(root, n, 'SKILL.md')))
+		.filter((n) => resolveInstalled(store, n))
+		.sort();
 }
 
 function installedNames(t: Target): string[] {
@@ -392,7 +418,7 @@ export function installCandidates(store: Store, t: Target): string[] {
 		.filter((n) => ![n, ...store[n]!.previousNames].some((o) => present(join(t.dir, o))));
 }
 
-/** HM links `global-skills` into ~/.claude/skills; never touch them there. */
+/** HM links `global-skills` into ~/.claude/skills (the -g mirror); never touch them there. */
 function refuseHm(f: Flags, ...names: string[]): void {
 	const hit = f.global ? names.find((n) => globalSkills.has(n)) : undefined;
 	if (hit)
@@ -598,7 +624,18 @@ function cmdRemove(names: string[], f: Flags): void {
 		refuseHm(f, name, sname);
 		const cands = new Set([name, sname, ...(store[sname]?.previousNames ?? [])]);
 		const found = [...cands].filter((n) => present(join(t.dir, n)));
-		if (!found.length) exit(`agent-skills: ${name} is not installed in ${t.dir}`);
+		const legacy = f.global
+			? legacyGlobalNames(store, t).filter((n) => cands.has(n) && !globalSkills.has(n))
+			: [];
+		if (!found.length && !legacy.length) exit(`agent-skills: ${name} is not installed in ${t.dir}`);
+		for (const n of legacy) {
+			const dir = mirrorPath(t, n)!;
+			if (f.dryRun) console.log(`Dry run: would remove legacy ${dir}`);
+			else {
+				removePath(dir);
+				console.log(`removed legacy ${n}`);
+			}
+		}
 		for (const n of found) {
 			if (f.dryRun) {
 				console.log(`Dry run: would remove ${join(t.dir, n)}`);
@@ -633,6 +670,13 @@ function cmdList(f: Flags): void {
 			const note = s === n ? '' : s ? ` (store name: ${s})` : ' (not in store)';
 			console.log(`  ${n}${dmi}${note}`);
 		}
+		const legacy = f.global ? legacyGlobalNames(store, t) : [];
+		if (legacy.length) {
+			console.log(
+				`legacy copies in ${join(t.mirrorRoot!, '.claude', 'skills')} (remove -g deletes):`
+			);
+			for (const n of legacy) console.log(`  ${n}`);
+		}
 	}
 }
 
@@ -655,7 +699,7 @@ if (import.meta.main) {
 
   Options
     -o, --output <dir>  target skills dir (copy only, no .claude mirror)
-    -g, --global        target ~/.claude/skills (copy only; not with -o)
+    -g, --global        target ~/.agents/skills + ~/.claude/skills mirror (all agents; not with -o)
     -i, --interactive   pick skills in a multiselect (install, update; needs a TTY;
                         no names, --force or --missing)
     --dmi               set disable-model-invocation on every skill touched
