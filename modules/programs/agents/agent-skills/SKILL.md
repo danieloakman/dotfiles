@@ -36,36 +36,52 @@ unavailable and stop — do not invent an install path.
 ## Commands
 
 ```bash
-agent-skills install|i <name...>   # copy from store
-agent-skills remove|rm <name...>   # delete install (+ .claude mirror)
-agent-skills update|u|up [name...] # re-copy installed from store (all if none named)
-agent-skills diff [name]           # installed vs store; exit 1 if different
+agent-skills install|i <name...>   # copy from store (-g: link)
+agent-skills remove|rm <name...>   # delete install (+ .claude mirror); store skills only
+agent-skills update|u|up [name...] # re-copy installed from store (all if none named); -g: no-op
+agent-skills diff [name]           # installed vs store; exit 1 on any difference
 agent-skills list|ls               # store inventory ([global] = HM-linked) + installed at target
 ```
 
 Flags:
 
 - `-o` / `--output <dir>`: target skills dir (copy only; no `.claude` mirror)
-- `-g` / `--global`: user-level install: copy in `~/.agents/skills` + symlink mirror in `~/.claude/skills` (same layout as project installs); all commands act on both; `ls`/`remove` also show/delete old real-dir copies in `~/.claude/skills`; not with `-o`. Verified: Claude Code reads `~/.claude/skills`, Pi reads `~/.agents/skills`; other agents' dirs unverified. Install globally only with Daniel's explicit approval.
-- `-i` / `--interactive` (install, update): multiselect picker (install omits global skills; needs a TTY; default none selected; cancel or Enter with none selected is a no-op). Not with names, `--force` or `--missing`.
+- `-g` / `--global`: install for every agent: see [Global installs](#global-installs--g). Not with `-o`, `--dmi` or `--no-dmi`. Install globally only with Daniel's explicit approval.
+- `-i` / `--interactive` (install, project update): multiselect picker (install omits global skills; needs a TTY; default none selected; cancel or Enter with none selected is a no-op). Not with names, `--force` or `--missing`.
   - install: lists store skills not yet installed (previous names count as installed)
   - update: lists installed skills that differ from the store or were renamed; rows show `changed` / `renamed was <old>` and a trailing `dmi` if the installed copy has DMI
-- `--dmi`: set `disable-model-invocation` on every skill touched (install or update)
-- `--no-dmi`: install leaves DMI off; update clears DMI on every skill touched
-- update with neither `--dmi` nor `--no-dmi` preserves each skill's existing DMI; install defaults to no DMI. `--dmi` with `--no-dmi` is an error
-- `--force` (install only): overwrite an existing install
+- `--dmi` / `--no-dmi`: set / clear `disable-model-invocation` on every skill touched. Without either, install uses the store frontmatter's setting and update keeps each installed copy's. Both together is an error.
+- `--force`: install overwrites an existing copy (backed up to `.<name>.bak-<pid>`, restored on failure); remove also deletes names the store does not know. Never replaces or removes foreign symlinks.
 - `--missing` (install only): skip skills already installed (including previous names)
+- `-n` / `--dry-run`: print what would change, write nothing
+
+Install validates every name first: one unknown or blocked name means nothing is written. A renamed store skill (`previous-names`) is replaced in one step by `update` (or `install --force`), printing `renamed <old> -> <new>`.
 
 ## Target auto-detect
 
-| Context | Default target |
-| --- | --- |
-| Inside a git repo | `.agents/skills` (+ mirrors each name into `.claude/skills/<name>`) |
-| Under `~/.orca/bots/<bot>/` | `<bot>/skills/` |
-| Otherwise | `-o` is required |
+- `-g`: `~/.agents/skills` (links) + `~/.claude/skills` mirror links
+- Inside a git repo or worktree: that checkout's root `.agents/skills` (copies) + `.claude/skills/<name>` symlink mirror
+- Under `~/.orca/bots/<bot>/`: `<bot>/skills/` (copies)
+- Otherwise: error; pass `-o` or `-g`
 
-Default project install mirrors into `.claude/skills` so Cursor/Claude see the
-skill. With `-o`, there is no mirror.
+Project and bot installs are committed copies. With `-o`, there is no mirror.
+
+## Global installs (-g)
+
+- `~/.agents/skills/<name>` -> `~/.local/share/agent-skills/store/<name>` (Home Manager link to the store copy, so links survive GC and follow each switch).
+- `~/.claude/skills/<name>` -> `../../.agents/skills/<name>`.
+- `update -g` is a no-op ("links follow the store"); it only re-links broken or missing links and converts a `~/.claude/skills/<name>` real dir to a link (identical: silently; differing: `--force`). `diff -g` exits 1 on broken or missing links (including names gone from the store) and on a mirror that is a real dir or foreign symlink. `remove -g --force <name>` deletes links for names gone from the store.
+- A failed `--force` convert restores every backed-up dir and removes the new links.
+- The sandboxed agents (`claude-sandboxed`, `cursor-agent-sandboxed`) bind `~/.agents/skills` and the HM farm read-only, so `-g` links resolve inside them.
+- `ls -g` labels each entry `link`, `copy (legacy)` or `broken`. A legacy copy identical to the store is converted to a link silently by `install -g`; a differing one needs `--force`.
+- Foreign symlinks (pointing anywhere else) are never touched.
+- HM `global-skills` are refused with `-g` (HM already links them); they can still be installed as project copies.
+- DMI cannot be set per global install (a link has no copy to edit): set it in the store frontmatter, or use a project install.
+
+Agents reading the global dirs:
+
+- Verified (docs or binary): Claude Code (`~/.claude/skills`), Pi (`~/.agents/skills`), Cursor CLI, OpenCode and Grok (each reads both `~/.agents/skills` and `~/.claude/skills`).
+- Unverified: Codex, Gemini, Copilot.
 
 ## Typical flow
 
