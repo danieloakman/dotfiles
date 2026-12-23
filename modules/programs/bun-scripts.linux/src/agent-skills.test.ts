@@ -424,6 +424,76 @@ describe('--global (symlinks)', () => {
 		expect(run('install', 'b', '-g', '-o', dir).exitCode).not.toBe(0);
 	});
 
+	test('--force convert: mirror failure restores the local copy and leaves no new links', () => {
+		const { run, dir, claude } = gsetup();
+		mkdirSync(join(dir, 'a'), { recursive: true });
+		writeFileSync(join(dir, 'a', 'SKILL.md'), 'PRECIOUS\n');
+		mkdirSync(claude, { recursive: true });
+		chmodSync(claude, 0o555);
+		try {
+			expect(run('install', 'a', '-g', '--force').exitCode).not.toBe(0);
+		} finally {
+			chmodSync(claude, 0o755);
+		}
+		expect(lstatSync(join(dir, 'a')).isSymbolicLink()).toBe(false);
+		expect(readFileSync(join(dir, 'a', 'SKILL.md'), 'utf8')).toBe('PRECIOUS\n');
+		expect(present(join(claude, 'a'))).toBe(false);
+		expect(readdirSync(dir).filter((n) => n.startsWith('.'))).toEqual([]);
+	});
+
+	test('mirror real dir or foreign symlink behind a healthy agents link', () => {
+		const { run, dir, claude, store, root, link } = gsetup();
+		run('install', 'a', 'b', '-g');
+		// identical real dir: diff reports, update converts
+		unlinkSync(join(claude, 'a'));
+		cpSync(join(store, 'a'), join(claude, 'a'), { recursive: true });
+		expect(run('ls', '-g').stdout.toString()).toContain('a link (claude mirror: real dir)');
+		const d = run('diff', '-g');
+		expect(d.exitCode).toBe(1);
+		expect(d.stdout.toString()).toContain('mirror is a real dir');
+		const dry = run('update', '-g', '-n');
+		expect(dry.stdout.toString()).toContain('Dry run: would convert');
+		expect(dry.stdout.toString()).not.toContain('would converted');
+		expect(run('update', '-g').exitCode).toBe(0);
+		expect(link(join(claude, 'a'))).toBe('../../.agents/skills/a');
+		// differing real dir: update and install need --force
+		unlinkSync(join(claude, 'a'));
+		mkdirSync(join(claude, 'a'));
+		writeFileSync(join(claude, 'a', 'SKILL.md'), 'stale-claude\n');
+		expect(run('update', '-g').exitCode).not.toBe(0);
+		expect(run('install', 'a', '-g').exitCode).not.toBe(0);
+		expect(readFileSync(join(claude, 'a', 'SKILL.md'), 'utf8')).toBe('stale-claude\n');
+		expect(run('update', '-g', '--force').exitCode).toBe(0);
+		expect(link(join(claude, 'a'))).toBe('../../.agents/skills/a');
+		// foreign symlink: reported, never replaced
+		unlinkSync(join(claude, 'b'));
+		symlinkSync(root, join(claude, 'b'));
+		expect(run('diff', '-g').stdout.toString()).toContain('mirror is a foreign symlink');
+		expect(run('update', '-g', '--force').exitCode).not.toBe(0);
+		expect(run('install', 'b', '-g', '--force').exitCode).not.toBe(0);
+		expect(link(join(claude, 'b'))).toBe(root);
+		expect(link(join(dir, 'b'))).not.toBeNull();
+	});
+
+	test('names gone from the store: diff -g reports, update -g skips, rm --force removes', () => {
+		const { run, dir, claude, farm, manifest, store } = gsetup();
+		run('install', 'a', '-g');
+		writeFileSync(manifest, JSON.stringify({ skills: { b: { path: join(store, 'b') } } }));
+		unlinkSync(join(farm, 'a'));
+		expect(run('ls', '-g').stdout.toString()).toContain('a broken (not in store)');
+		const d = run('diff', '-g');
+		expect(d.exitCode).toBe(1);
+		expect(d.stdout.toString()).toContain('(not in store)');
+		expect(run('diff', 'a', '-g').exitCode).toBe(1);
+		const u = run('update', '-g');
+		expect(u.exitCode).toBe(0);
+		expect(u.stdout.toString()).toContain('not in the store');
+		expect(run('remove', 'a', '-g').exitCode).not.toBe(0);
+		expect(run('remove', 'a', '-g', '--force').exitCode).toBe(0);
+		expect(present(join(dir, 'a'))).toBe(false);
+		expect(present(join(claude, 'a'))).toBe(false);
+	});
+
 	test('legacy real dirs in ~/.claude/skills: ls lists, remove -g deletes, HM names untouched', () => {
 		const { run, claude } = gsetup(['b']);
 		mkdirSync(claude, { recursive: true });

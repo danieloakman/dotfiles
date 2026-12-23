@@ -299,28 +299,46 @@ function linkBlocker(
 	return `${p} exists and differs from the store; use --force`;
 }
 
-/** Atomically point `p` at `want`; a real dir there is backed up and restored on failure. */
-function placeLink(p: string, want: string): void {
-	if (isSymlink(p) && readlinkSync(p) === want) return;
-	mkdirSync(dirname(p), { recursive: true });
-	const tmp = sibling(p, 'tmp');
-	const bak = sibling(p, 'bak');
-	const moved = present(p) && !isSymlink(p);
-	removePath(tmp);
+/**
+ * Point each `p` at its `want` as one step: real dirs are backed up, and on any failure
+ * every new link is undone and every backup / previous link restored.
+ */
+function placeLinks(pairs: [string, string][]): void {
+	const done: { p: string; bak?: string; prev?: string }[] = [];
 	try {
-		if (moved) {
-			removePath(bak);
-			renameSync(p, bak);
+		for (const [p, want] of pairs) {
+			if (isSymlink(p) && readlinkSync(p) === want) continue;
+			mkdirSync(dirname(p), { recursive: true });
+			const tmp = sibling(p, 'tmp');
+			removePath(tmp);
+			symlinkSync(want, tmp);
+			const ent: { p: string; bak?: string; prev?: string } = { p };
+			try {
+				if (isSymlink(p)) ent.prev = readlinkSync(p);
+				else if (present(p)) {
+					ent.bak = sibling(p, 'bak');
+					removePath(ent.bak);
+					renameSync(p, ent.bak);
+				}
+				done.push(ent);
+				renameSync(tmp, p);
+			} catch (e) {
+				removePath(tmp);
+				throw e;
+			}
 		}
-		symlinkSync(want, tmp);
-		renameSync(tmp, p);
 	} catch (e) {
-		removePath(tmp);
-		if (moved && present(bak) && !present(p)) renameSync(bak, p);
+		for (const { p, bak, prev } of done.reverse()) {
+			if (isSymlink(p)) unlinkSync(p);
+			if (bak) renameSync(bak, p);
+			else if (prev !== undefined) symlinkSync(prev, p);
+		}
 		throw e;
 	}
-	if (moved) removePath(bak);
+	for (const { bak } of done) if (bak) removePath(bak);
 }
+
+const placeLink = (p: string, want: string) => placeLinks([[p, want]]);
 
 /** Remove `p` if it is our symlink (or, with `dirs`, a validated real dir). */
 function dropOwned(p: string | null, own: (dest: string) => boolean, dirs: boolean): void {
@@ -398,8 +416,10 @@ function globalScan(store: Store, t: Target): GEntry[] {
 
 /** Link `sname` (agents + mirror) and drop the rename leftovers in `olds`. */
 function linkGlobal(t: Target, sname: string, olds: string[], dirs: boolean): void {
-	placeLink(join(t.dir, sname), storeLink(sname));
-	placeLink(mirrorPath(t, sname)!, mirrorWant(sname));
+	placeLinks([
+		[join(t.dir, sname), storeLink(sname)],
+		[mirrorPath(t, sname)!, mirrorWant(sname)]
+	]);
 	for (const o of olds) {
 		dropOwned(join(t.dir, o), ownAgentsLink, dirs);
 		dropOwned(mirrorPath(t, o), ownMirror(o), dirs);
@@ -632,27 +652,46 @@ export function updateLabel(
 	return `${c.sname} [${tag}]${dmi}`;
 }
 
-/** Global entries matching `names` (all store-known non-HM if none); exits on unknown. */
+/** Our global entries matching `names` (all non-HM if none, incl. names gone from the store). */
 function selectGlobal(store: Store, t: Target, names: string[], f: Flags): GEntry[] {
-	const all = globalScan(store, t).filter((e) => e.sname && !globalSkills.has(e.sname));
+	const all = globalScan(store, t).filter(
+		(e) => e.state !== 'foreign' && !(e.sname && globalSkills.has(e.sname))
+	);
 	if (!names.length) return all;
 	return names.flatMap((name) => {
-		const sname = lookupRequest(store, name);
-		refuseHm(f, name, sname);
-		const hits = all.filter((e) => e.sname === sname);
-		if (!hits.length) exit(`agent-skills: ${sname} is not installed in ${t.dir}`);
+		const sname = resolveInstalled(store, name);
+		refuseHm(f, name, sname ?? name);
+		const hits = all.filter((e) => (sname ? e.sname === sname : e.name === name));
+		if (!hits.length)
+			exit(
+				sname
+					? `agent-skills: ${sname} is not installed in ${t.dir}`
+					: `agent-skills: unknown skill '${name}' (see \`agent-skills list\`)`
+			);
 		return hits;
 	});
 }
 
-/** A fix for a broken or missing global link, or null when nothing needs doing. */
-function globalFix(t: Target, e: GEntry): string | null {
-	const sname = e.sname!;
-	if (e.state === 'broken' || e.state === 'missing')
-		return e.name !== sname ? `renamed ${e.name} -> ${sname}` : `relinked ${sname}`;
-	if (e.state === 'link' && e.mirror === 'absent') return `relinked ${mirrorPath(t, sname)}`;
-	return null;
+/** What `diff -g` reports for an entry: broken / missing links and a non-link mirror. */
+function globalIssues(t: Target, e: GEntry): string[] {
+	const p = join(t.dir, e.name);
+	const m = mirrorPath(t, e.name)!;
+	const out: string[] = [];
+	const gone = e.sname ? (e.name !== e.sname ? ` (renamed to ${e.sname})` : '') : ' (not in store)';
+	if (e.state === 'missing') out.push(`missing link: ${p} (mirror ${m} still points at it)${gone}`);
+	if (e.state === 'broken') out.push(`broken link: ${p} -> ${readlinkSync(p)}${gone}`);
+	if (e.state === 'copy') return out;
+	if (e.mirror === 'absent') out.push(`missing link: ${m}`);
+	if (e.mirror === 'copy') out.push(`mirror is a real dir, not a link: ${m}`);
+	if (e.mirror === 'foreign') out.push(`mirror is a foreign symlink: ${m} -> ${readlinkSync(m)}`);
+	return out;
 }
+
+const PAST: Record<string, string> = {
+	relink: 'relinked',
+	rename: 'renamed',
+	convert: 'converted'
+};
 
 function updateGlobal(names: string[], f: Flags): void {
 	const store = loadStore();
@@ -660,17 +699,30 @@ function updateGlobal(names: string[], f: Flags): void {
 	let fixed = 0;
 	let failed = false;
 	for (const e of selectGlobal(store, t, names, f)) {
-		const sname = e.sname!;
+		const sname = e.sname;
 		if (e.state === 'copy') {
-			console.log(`skip ${e.name}: copy (legacy); \`install -g ${sname}\` converts it to a link`);
+			console.log(
+				`skip ${e.name}: copy (legacy); \`install -g ${sname ?? e.name}\` converts it to a link`
+			);
 			continue;
 		}
-		const msg = globalFix(t, e);
-		if (!msg) continue;
+		if (!sname) {
+			console.log(`skip ${e.name}: not in the store; \`remove -g --force ${e.name}\` deletes it`);
+			continue;
+		}
+		const fixes: [string, string][] = [];
+		if (e.state === 'broken' || e.state === 'missing')
+			fixes.push(e.name !== sname ? ['rename', `${e.name} -> ${sname}`] : ['relink', sname]);
+		const m = mirrorPath(t, sname)!;
+		const ms = mirrorState(t, sname);
+		if (ms === 'absent') fixes.push(['relink', m]);
+		else if (ms !== 'ok') fixes.push(['convert', `${m} to a link`]);
+		if (!fixes.length) continue;
+		const src = store[sname]!.path;
 		const blockers = [
 			isDir(storeLink(sname)) ? null : `${storeLink(sname)} missing`,
-			e.name !== sname ? linkBlocker(join(t.dir, sname), ownAgentsLink, '', false) : null,
-			linkBlocker(mirrorPath(t, sname), ownMirror(sname), '', false)
+			e.name !== sname ? linkBlocker(join(t.dir, sname), ownAgentsLink, src, f.force) : null,
+			linkBlocker(m, ownMirror(sname), src, f.force)
 		].filter(Boolean);
 		if (blockers.length) {
 			console.error(`agent-skills: cannot fix ${e.name}: ${blockers.join('; ')}`);
@@ -679,11 +731,11 @@ function updateGlobal(names: string[], f: Flags): void {
 		}
 		fixed++;
 		if (f.dryRun) {
-			console.log(`Dry run: would ${msg}`);
+			for (const [verb, what] of fixes) console.log(`Dry run: would ${verb} ${what}`);
 			continue;
 		}
 		linkGlobal(t, sname, e.name !== sname ? [e.name] : [], false);
-		console.log(msg);
+		for (const [verb, what] of fixes) console.log(`${PAST[verb]} ${what}`);
 	}
 	if (!fixed && !failed) console.log('nothing to update: links follow the store');
 	if (failed) process.exit(1);
@@ -824,20 +876,11 @@ function cmdDiff(name: string | undefined, f: Flags): void {
 	const t = resolveTarget(f.output, true, f.global)!;
 	let any = false;
 	if (t.global) {
-		for (const e of selectGlobal(store, t, name ? [name] : [], f)) {
-			if (e.state === 'broken' || e.state === 'missing') {
-				const p = join(t.dir, e.name);
-				console.log(
-					e.state === 'missing'
-						? `missing link: ${p} (mirror ${mirrorPath(t, e.name)} still points at it)`
-						: `broken link: ${p} -> ${readlinkSync(p)}`
-				);
-				any = true;
-			} else if (e.state === 'link' && e.mirror === 'absent') {
-				console.log(`missing link: ${mirrorPath(t, e.name)}`);
+		for (const e of selectGlobal(store, t, name ? [name] : [], f))
+			for (const issue of globalIssues(t, e)) {
+				console.log(issue);
 				any = true;
 			}
-		}
 		process.exit(any ? 1 : 0);
 	}
 	let names: string[];
@@ -918,7 +961,11 @@ function cmdList(f: Flags): void {
 			if (e.state === 'foreign' && !e.sname) continue;
 			const note =
 				e.sname === e.name ? '' : e.sname ? ` (store name: ${e.sname})` : ' (not in store)';
-			console.log(`  ${e.name} ${GLABEL[e.state]}${note}`);
+			const mirror =
+				e.mirror === 'ok' || (e.state === 'copy' && e.mirror === 'absent')
+					? ''
+					: ` (claude mirror: ${{ absent: 'missing', copy: 'real dir', foreign: 'foreign symlink' }[e.mirror]})`;
+			console.log(`  ${e.name} ${GLABEL[e.state]}${note}${mirror}`);
 		}
 		const legacy = legacyGlobalNames(store, t);
 		if (legacy.length) {
@@ -964,8 +1011,9 @@ if (import.meta.main) {
     --dmi               set disable-model-invocation on every skill touched
     --no-dmi            clear disable-model-invocation on every skill touched
                         (install default: the store's setting; update default: keep each skill's)
-    --force             install: overwrite an existing copy (backed up until done);
-                        remove: also delete names not in the store. Never replaces foreign symlinks.
+    --force             install / update -g: replace a differing real dir with a link or copy
+                        (backed up until done); remove: also delete names not in the store.
+                        Never replaces foreign symlinks.
     --missing           skip skills already installed, incl. previous names (install)
     -n, --dry-run       install/update/remove: print what would change, touch nothing
 
