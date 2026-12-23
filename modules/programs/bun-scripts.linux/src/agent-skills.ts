@@ -697,6 +697,7 @@ function updateGlobal(names: string[], f: Flags): void {
 	const store = loadStore();
 	const t = resolveTarget(undefined, true, true)!;
 	let fixed = 0;
+	let skipped = 0;
 	let failed = false;
 	for (const e of selectGlobal(store, t, names, f)) {
 		const sname = e.sname;
@@ -704,10 +705,12 @@ function updateGlobal(names: string[], f: Flags): void {
 			console.log(
 				`skip ${e.name}: copy (legacy); \`install -g ${sname ?? e.name}\` converts it to a link`
 			);
+			skipped++;
 			continue;
 		}
 		if (!sname) {
 			console.log(`skip ${e.name}: not in the store; \`remove -g --force ${e.name}\` deletes it`);
+			skipped++;
 			continue;
 		}
 		const fixes: [string, string][] = [];
@@ -737,7 +740,7 @@ function updateGlobal(names: string[], f: Flags): void {
 		linkGlobal(t, sname, e.name !== sname ? [e.name] : [], false);
 		for (const [verb, what] of fixes) console.log(`${PAST[verb]} ${what}`);
 	}
-	if (!fixed && !failed) console.log('nothing to update: links follow the store');
+	if (!fixed && !skipped && !failed) console.log('nothing to update: links follow the store');
 	if (failed) process.exit(1);
 }
 
@@ -997,9 +1000,12 @@ if (import.meta.main) {
     install|i <name...>   copy skills from the store (-g: link them)
     remove|rm <name...>   delete installed skills (and .claude mirror); store skills only
     update|u|up [name...] re-copy installed skills from the store (all if none named);
-                          -g: no-op (links follow the store), only re-links broken or missing links
+                          -g: no-op (links follow the store); re-links broken or missing
+                          links and converts a ~/.claude/skills/<name> real dir to a link
+                          (identical: silently; differing: --force)
     diff [name]           diff installed vs store (exit 1 on any difference);
-                          -g: report broken or missing links only
+                          -g: exit 1 on broken or missing links (incl. gone from the store)
+                          and on a mirror that is a real dir or foreign symlink
     list|ls               show store inventory and installed skills (-g: link / copy (legacy) / broken)
 
   Options

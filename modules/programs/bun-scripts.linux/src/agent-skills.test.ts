@@ -488,6 +488,7 @@ describe('--global (symlinks)', () => {
 		const u = run('update', '-g');
 		expect(u.exitCode).toBe(0);
 		expect(u.stdout.toString()).toContain('not in the store');
+		expect(u.stdout.toString()).not.toContain('nothing to update');
 		expect(run('remove', 'a', '-g').exitCode).not.toBe(0);
 		expect(run('remove', 'a', '-g', '--force').exitCode).toBe(0);
 		expect(present(join(dir, 'a'))).toBe(false);
