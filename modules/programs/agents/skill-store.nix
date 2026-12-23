@@ -258,7 +258,9 @@ in
       # store GC and follow each switch (path is hardcoded in agent-skills.ts).
       home.file = lib.mapAttrs'
         (name: path: lib.nameValuePair ".local/share/agent-skills/store/${name}" { source = path; })
-        registry;
+        registry
+      # The sandbox binds ~/.agents/skills, so it must exist before any -g install.
+      // { ".agents/skills/.keep".text = ""; };
 
       home.activation.agentSkillsBots = lib.mkIf (agentSkills != null && botInstalls != { }) (lib.hm.dag.entryAfter [ "writeBoundary" ] ''
         bots="$HOME/.orca/bots"

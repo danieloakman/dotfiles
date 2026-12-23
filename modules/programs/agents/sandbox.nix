@@ -64,10 +64,16 @@ let
   # only walks top-level symlinks inside each rwDir/roDir, so nested skill links
   # would dangle unless each skill dir is declared as roDir (resolving SKILL.md
   # and any sibling files to their store targets).
+  # `agent-skills install -g` links ~/.claude/skills/<n> -> ~/.agents/skills/<n>
+  # -> HM farm -> store; both hops must be bound (farm entries land in the store).
   agentSkillRoDirs =
     lib.map
       (name: "$HOME/.claude/skills/${name}")
-      agentsCfg.global-skills;
+      agentsCfg.global-skills
+    ++ [
+      "$HOME/.agents/skills"
+      "$HOME/.local/share/agent-skills/store"
+    ];
 
   # agent-sandbox masks $HOME; bind HM-managed git identity read-only at runtime.
   sharedRoFiles =
