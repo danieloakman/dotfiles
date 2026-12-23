@@ -70,7 +70,9 @@ Project and bot installs are committed copies. With `-o`, there is no mirror.
 
 - `~/.agents/skills/<name>` -> `~/.local/share/agent-skills/store/<name>` (Home Manager link to the store copy, so links survive GC and follow each switch).
 - `~/.claude/skills/<name>` -> `../../.agents/skills/<name>`.
-- `update -g` is a no-op ("links follow the store"); it only re-links broken or missing links. `diff -g` reports only broken or missing links.
+- `update -g` is a no-op ("links follow the store"); it only re-links broken or missing links and converts a `~/.claude/skills/<name>` real dir to a link (identical: silently; differing: `--force`). `diff -g` exits 1 on broken or missing links (including names gone from the store) and on a mirror that is a real dir or foreign symlink. `remove -g --force <name>` deletes links for names gone from the store.
+- A failed `--force` convert restores every backed-up dir and removes the new links.
+- The sandboxed agents (`claude-sandboxed`, `cursor-agent-sandboxed`) bind `~/.agents/skills` and the HM farm read-only, so `-g` links resolve inside them.
 - `ls -g` labels each entry `link`, `copy (legacy)` or `broken`. A legacy copy identical to the store is converted to a link silently by `install -g`; a differing one needs `--force`.
 - Foreign symlinks (pointing anywhere else) are never touched.
 - HM `global-skills` are refused with `-g` (HM already links them); they can still be installed as project copies.

@@ -68,7 +68,7 @@ Port/endpoint collisions and silent unit failures only show up this way; eval al
 
 ### Home Manager skill links
 
-Declare skills via `my.programs.agents.skill-dirs` / `skills` / `store` / `skill-defs` (all land in the agent-skills store). Only `my.programs.agents.global-skills` (retro, grilling, writing-for-agents, handoff, agent-skills) are linked into `~/.claude/skills` (per-file symlinks); every other skill is installed per project or bot with `agent-skills install`. Do not hand-roll `home.file.".claude/skills/…"`.
+Declare skills via `my.programs.agents.skill-dirs` / `skills` / `store` / `skill-defs` (all land in the agent-skills store). Only `my.programs.agents.global-skills` (retro, grilling, writing-for-agents, handoff, agent-skills) are linked into `~/.claude/skills` (per-file symlinks); every other skill is installed per project or bot with `agent-skills install`, or linked for every agent with `agent-skills install -g` (`~/.agents/skills/<name>` -> HM farm `~/.local/share/agent-skills/store/<name>`, mirrored in `~/.claude/skills`). Do not hand-roll `home.file.".claude/skills/…"`.
 
 If activation fails with `Read-only file system` while moving/linking under `~/.claude/skills/<name>`, that path is almost certainly a **whole-dir** store symlink left from an older install. Remove it (`rm` the directory symlink — not files inside the store), then re-switch.
 
