@@ -132,8 +132,9 @@ in
       default = { };
       description = ''
         Store-only skills with metadata overlays (attr name = skill name). `src`
-        may be a local path or a fetched tree (fetchFromGitHub etc.). No DMI here
-        (`agent-skills install --dmi`). The older `skill-dirs` / `skills` options
+        may be a local path or a fetched tree (fetchFromGitHub etc.). DMI comes
+        from the SKILL.md frontmatter (install default; `--dmi` / `--no-dmi`
+        override for copies). The older `skill-dirs` / `skills` options
         are equally valid store inputs; this form adds optional overrides.
       '';
       type = lib.types.attrsOf (lib.types.submodule {
@@ -160,8 +161,8 @@ in
       default = { };
       description = ''
         Inline skill declarations (attr name = skill name). Rendered to
-        SKILL.md. There is no `disable-model-invocation` here: DMI is a
-        per-install choice (`agent-skills install --dmi`).
+        SKILL.md. `frontmatter.disable-model-invocation` is the install default
+        (`agent-skills install --dmi` / `--no-dmi` override it for copies).
       '';
       type = lib.types.attrsOf (lib.types.submodule {
         options = {
@@ -169,7 +170,7 @@ in
           frontmatter = lib.mkOption {
             type = lib.types.attrsOf (lib.types.oneOf [ lib.types.str lib.types.bool lib.types.int (lib.types.listOf lib.types.str) ]);
             default = { };
-            description = "Extra frontmatter keys (not name/description/previous-names/DMI).";
+            description = "Extra frontmatter keys (not name/description/previous-names).";
           };
           previous-names = lib.mkOption {
             type = lib.types.listOf lib.types.str;
@@ -229,10 +230,6 @@ in
         message = "my.programs.agents.global-skills: not in the skill store: ${lib.concatStringsSep ", " (lib.filter (n: !(registry ? ${n})) cfg.global-skills)}";
       }
       {
-        assertion = lib.all (d: !(d.frontmatter ? disable-model-invocation)) (lib.attrValues cfg.skill-defs);
-        message = "my.programs.agents.skill-defs: disable-model-invocation is install-time only (agent-skills install --dmi).";
-      }
-      {
         assertion = !(hasDups sourceNames);
         message = "my.programs.agents: skill names declared in more than one of skill-dirs / skills / skill-defs / store: ${lib.concatStringsSep ", " (dupsOf sourceNames)}";
       }
@@ -256,6 +253,12 @@ in
 
     home-manager.users.${env.user} = { lib, ... }: {
       home.packages = lib.optional (agentSkills != null) agentSkills;
+
+      # Stable per-skill paths for `agent-skills install -g` links: they survive
+      # store GC and follow each switch (path is hardcoded in agent-skills.ts).
+      home.file = lib.mapAttrs'
+        (name: path: lib.nameValuePair ".local/share/agent-skills/store/${name}" { source = path; })
+        registry;
 
       home.activation.agentSkillsBots = lib.mkIf (agentSkills != null && botInstalls != { }) (lib.hm.dag.entryAfter [ "writeBoundary" ] ''
         bots="$HOME/.orca/bots"
