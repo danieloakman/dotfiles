@@ -48,6 +48,8 @@ let
   grokDomains = {
     "x.ai" = "*";
     "grok.com" = "*";
+    # Grok Build 2.x talks to Cursor's backend.
+    "cursor.sh" = "*";
   };
 
   # HM installs ~/.claude/skills/* as symlinks into the nix store. agent-sandbox
@@ -83,6 +85,7 @@ let
     , roFiles ? [ ]
     , env ? { }
     , allowedDomains ? { }
+    , allowUnixSockets ? false
     ,
     }:
     sbx.mkSandbox {
@@ -94,6 +97,7 @@ let
         rwFiles
         roDirs
         env
+        allowUnixSockets
         ;
       allowedPackages = sbx.commonTools ++ cfg.extra-allowed-packages ++ allowedPackages;
       roFiles = sharedRoFiles ++ roFiles;
@@ -115,9 +119,27 @@ let
       allowedDomains = claudeDomains;
     };
 
+  ldName = baseNameOf pkgs.stdenv.cc.bintools.dynamicLinker;
+  fhsLibDir = if pkgs.stdenv.hostPlatform.isx86_64 then "/lib64" else "/lib";
+
+  # grok downloads an FHS-linked node and runs a supervisor that uses
+  # `command -p cat|rm|sleep` (ignores PATH; searches /usr/bin etc). The sandbox
+  # root is a tmpfs, so provide both there before starting grok.
+  grokInSandbox = pkgs.writeShellScriptBin "grok" (
+    lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+      ${pkgs.coreutils}/bin/ln -sf -t /usr/bin ${pkgs.coreutils}/bin/{cat,rm,sleep}
+      ${pkgs.coreutils}/bin/mkdir -p ${fhsLibDir}
+      ${pkgs.coreutils}/bin/ln -sf ${pkgs.nix-ld}/libexec/nix-ld ${fhsLibDir}/${ldName}
+      export NIX_LD=${pkgs.stdenv.cc.libc}/lib/${ldName}
+      export NIX_LD_LIBRARY_PATH=${lib.getLib pkgs.stdenv.cc.cc}/lib
+    '' + ''
+      exec ${lib.getExe config.my.programs.grok.package} "$@"
+    ''
+  );
+
   grokSandboxed =
     mkAgentSandbox {
-      pkg = config.my.programs.grok.package;
+      pkg = grokInSandbox;
       binName = "grok";
       outName = "grok-sandboxed";
       rwDirs = [ "$HOME/.grok" ] ++ cfg.extra-rw-dirs;
@@ -126,6 +148,8 @@ let
         GROK_DISABLE_AUTOUPDATER = "1";
       };
       allowedDomains = grokDomains;
+      # grok's agent-host daemon listens on a socket under ~/.grok.
+      allowUnixSockets = true;
     };
 in
 {
