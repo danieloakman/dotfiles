@@ -54,11 +54,13 @@ in
       # from the `nixpkgs-unstable` tack pin (bump: `tack update nixpkgs-unstable`).
       nixpkgs.overlays = [
         (_final: prev: {
-          claude-code =
+          inherit
             (import inputs.nixpkgs-unstable {
               inherit (prev.stdenv.hostPlatform) system;
               config.allowUnfree = true;
-            }).claude-code;
+            })
+            claude-code
+            ;
         })
       ];
 
