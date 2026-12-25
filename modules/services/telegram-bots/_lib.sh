@@ -741,9 +741,15 @@ none needs reply, a short question asking for the missing detail. "
   fi
   prompt+="Message: ${text}"
 
+  # CLARIFY, not bf_die: bf_with_working would hide the reason from the chat.
+  if ! "${BF_REQUIRE_LOGIN}"; then
+    printf 'CLARIFY:%s' "Grok is not signed in. Run \`grok login\` on the bot host, then try again."
+    return 0
+  fi
+
   # Guest input: no tools, and no --trust so workspace hooks/MCP stay unloaded.
   raw="$("${BF_AGENT}" --permission-mode default --deny '*' \
-    --disable-web-search --no-subagents --no-memory \
+    --disable-web-search --no-subagents --no-memory --no-wait-for-background \
     --cwd "$workspace" --output-format plain -p "$prompt")" \
     || bf_die "grok failed"
 

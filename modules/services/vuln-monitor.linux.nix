@@ -516,6 +516,13 @@ let
       # Inbox lives under StateDirectory (root); make it readable to the agent user.
       chmod a+rX "$INBOX" "$(dirname "$INBOX")" 2>/dev/null || true
 
+      # Exit 77 tells the scan/feeds caller to fail after it has saved state.
+      if ! login_err=$(as_user ${config.my.programs.grok.requireLogin} 2>&1); then
+        log "$login_err"
+        publish "⚠️ vuln-monitor ($HOST): triage skipped, run \`grok login\`; $item_count raw item(s)"$'\n\n'"$RAW_BODY" "$(raw_items)"
+        exit 77
+      fi
+
       # Run agent as the interactive user so grok login, gh, and git creds work.
       set +e
       timeout --signal=KILL "$TIMEOUT_SEC" \
@@ -526,6 +533,7 @@ let
           VULN_SKILL="$SKILL_DIR" VULN_NIXPKGS="$PIN_LINE" \
           GH_TOKEN="$gh_token" GH_HOST=github.com \
         "$GROK" --trust --always-approve --cwd "$WORKTREE" \
+        --background-wait-timeout "$((TIMEOUT_SEC / 2))" \
           -p "Read \$VULN_SKILL/SKILL.md and follow that skill exactly (not a global ~/.claude skill). Inbox: $INBOX. Kind: $KIND. Host: $HOST. Worktree at $WORKTREE is detached on origin/main; create branch \$VULN_BRANCH only for easy_fix PRs. Never modify $REPO." \
         >"$out" 2>"$err"
       agent_rc=$?
@@ -657,6 +665,7 @@ let
             CACHE_DIR="''${STATE_DIR}/vulnix-cache"
             HOST=$(hostname -s)
             TRIAGE=${lib.boolToString triageCfg.enable}
+            login_missing=""
 
             mkdir -p "$STATE_DIR" "$CACHE_DIR" "$INBOX_DIR"
             cd "$STATE_DIR"
@@ -760,7 +769,13 @@ let
               if [ "$TRIAGE" = "true" ]; then
                 inbox="$INBOX_DIR/vulnix-$(date -u +%Y%m%dT%H%M%SZ).json"
                 jq -c --arg host "$HOST" '{kind:"vulnix",host:$host,items:.}' <<<"$new" >"$inbox"
-                ${lib.getExe triageScript} vulnix "$inbox" "$raw"
+                rc=0
+                ${lib.getExe triageScript} vulnix "$inbox" "$raw" || rc=$?
+                case $rc in
+                  0) ;;
+                  77) login_missing=1 ;;
+                  *) exit "$rc" ;;
+                esac
               else
                 jq -n --arg host "$HOST" --arg text "$raw" --argjson items "$new" \
                   '{kind:"vulnix",host:$host,text:$text,items:$items}' \
@@ -773,6 +788,11 @@ let
               (($seen + [.[].key]) | unique | sort)
             ' <<<"$findings" >"$SEEN_FILE.tmp"
             mv "$SEEN_FILE.tmp" "$SEEN_FILE"
+
+            if [ -n "$login_missing" ]; then
+              echo "vuln-monitor: grok is not signed in; run \`grok login\`. Raw findings were sent without triage." >&2
+              exit 1
+            fi
     '';
   };
 
@@ -879,6 +899,7 @@ let
             INBOX_DIR=${lib.escapeShellArg triageInboxDir}
             HOST=$(hostname -s)
             TRIAGE=${lib.boolToString triageCfg.enable}
+            login_missing=""
 
             mkdir -p "$STATE_DIR" "$INBOX_DIR"
             baseline=0
@@ -933,7 +954,13 @@ let
               if [ "$TRIAGE" = "true" ]; then
                 inbox="$INBOX_DIR/feeds-$(date -u +%Y%m%dT%H%M%SZ).json"
                 jq -c --arg host "$HOST" '{kind:"feeds",host:$host,items:.hits}' <<<"$result" >"$inbox"
-                ${lib.getExe triageScript} feeds "$inbox" "$raw"
+                rc=0
+                ${lib.getExe triageScript} feeds "$inbox" "$raw" || rc=$?
+                case $rc in
+                  0) ;;
+                  77) login_missing=1 ;;
+                  *) exit "$rc" ;;
+                esac
               else
                 jq -c --arg host "$HOST" --arg text "$raw" \
                   '{kind:"feeds",host:$host,text:$text,items:.hits}' <<<"$result" \
@@ -945,6 +972,11 @@ let
                 (($seen + [.hits[].key]) | unique | sort)
               ' <<<"$result" >"$SEEN_FILE.tmp"
               mv "$SEEN_FILE.tmp" "$SEEN_FILE"
+            fi
+
+            if [ -n "$login_missing" ]; then
+              echo "vuln-monitor: grok is not signed in; run \`grok login\`. Raw findings were sent without triage." >&2
+              exit 1
             fi
     '';
   };

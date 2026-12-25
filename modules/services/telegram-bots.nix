@@ -200,6 +200,7 @@ let
             }) "expenses-spreadsheet";
           gwsExe = lib.getExe gws.packages.${system}.default;
           grokExe = lib.getExe config.my.programs.grok.package;
+          grokRequireLogin = config.my.programs.grok.requireLogin;
           telegramBotsExe = lib.getExe cfg.package;
           credentialsFile = "${env.home}/Sync/secrets/google/gws_credentials.json";
         }

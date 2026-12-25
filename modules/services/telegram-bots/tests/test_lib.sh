@@ -15,6 +15,7 @@ fails=0
 cat >"$tmp/grok" <<'S'
 #!/usr/bin/env bash
 printf '%s' "${@: -1}" >"$STUB_DIR/prompt"
+printf '%s\n' "${@:1:$#-1}" >"$STUB_DIR/argv"
 if [ "${STUB_PRESS_AUTO:-}" = 1 ]; then
   "$STUB_DIR/press" "w:$(basename "$BF_STATE_DIR"/*.json .json)"
 fi
@@ -68,6 +69,10 @@ chmod +x "$tmp"/grok "$tmp"/telegram-bots "$tmp"/expenses "$tmp"/gws "$tmp"/pres
 
 export STUB_DIR="$tmp" BF_AGENT="$tmp/grok" EXPENSES_SPREADSHEET="$tmp/expenses" GWS="$tmp/gws"
 export LIB="$here/../_lib.sh" BF_STATE_DIR="$tmp/state"
+# Fake login so the real gate passes without touching the user's ~/.grok.
+unset XAI_API_KEY
+export BF_REQUIRE_LOGIN="$here/../../../programs/grok/_require-login.sh" GROK_HOME="$tmp/grok-home"
+mkdir -p "$GROK_HOME" && echo stub >"$GROK_HOME/auth.json"
 export PATH="$tmp:$PATH" TELEGRAM_BOTS_INSTANCE=brown-fam TELEGRAM_BOTS_USER_ID=2
 export TELEGRAM_BOTS_CONTEXT='{"payers":[{"name":"Dan","aliases":["daniel"],"telegramId":1},{"name":"Trotty","aliases":["sheridan"],"telegramId":2}]}'
 # shellcheck disable=SC1091
@@ -105,6 +110,14 @@ check "ready: edits working message" "$(post 2 | jq -r .edit)" "101"
 check "ready: summary" "$(last_text)" "Log expense?"
 check "ready: confirm/cancel buttons" "$(last_buttons)" "Confirm=c:$id:y | Cancel=c:$id:n"
 [ ! -e "$tmp/expenses.log" ] && ok "ready: nothing logged before confirm" || bad "logged early"
+
+# --- Guest-input flags on the grok call ---
+argv=" $(tr '\n' ' ' <"$tmp/argv")"
+for flag in "--permission-mode default" "--deny *" --disable-web-search --no-subagents --no-memory --no-wait-for-background; do
+  check "grok argv: $flag" "$argv" " $flag "
+done
+refute "grok argv: no --trust" "$argv" "--trust"
+refute "grok argv: no --always-approve" "$argv" "--always-approve"
 
 # --- Confirm performs once, shows Undo ---
 press "c:$id:y"
@@ -273,5 +286,14 @@ press "u:../../etc/passwd"
 press "c:aaaaaaaaaaaa:y" 77
 check "callback: expired edits message" "$(last_post | jq -r .edit)" "77"
 check "callback: expired text" "$(last_text)" "expired"
+
+# --- Not signed in: clear message, grok never runs ---
+reset
+rm "$GROK_HOME/auth.json"
+(bf_handle_default coffee) >/dev/null 2>&1 || true
+check "no login: message" "$(last_text)" "grok login"
+refute "no login: nothing to confirm" "$(last_buttons)" "Confirm="
+[ ! -e "$tmp/prompt" ] && ok "no login: grok not run" || bad "no login: grok ran"
+XAI_API_KEY=stub "$BF_REQUIRE_LOGIN" && ok "no login: XAI_API_KEY accepted" || bad "api key rejected"
 
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

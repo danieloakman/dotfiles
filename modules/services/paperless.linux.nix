@@ -123,11 +123,14 @@ let
         fi
       fi
 
+      ${config.my.programs.grok.requireLogin}
+
       echo "paperless-triage: ''${reason}; starting grok"
       export PAPERLESS_URL PAPERLESS_TOKEN_FILE="$TOKEN_FILE"
       # Not a global skill: name the store path so the agent still loads it.
       exec "$GROK" --trust --always-approve \
         --cwd "$DOTFILES_DIR" \
+        --background-wait-timeout 600 \
         -p "Read ${paperlessTriageSkill}/SKILL.md and follow that skill exactly. Auto-apply. Process documents with the ''${TAG_NAME} tag (queue count was ''${count}). Prefer http://127.0.0.1 for PAPERLESS_URL if on this host. Token file: \$PAPERLESS_TOKEN_FILE."
     '';
   };
@@ -311,6 +314,8 @@ in
           Service = {
             Type = "oneshot";
             ExecStart = lib.getExe paperlessTriageRun;
+            # oneshot defaults to no timeout; bound a hung agent run.
+            TimeoutStartSec = "30min";
           };
         };
 

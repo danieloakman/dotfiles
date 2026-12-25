@@ -5,6 +5,7 @@
 , expensesSpreadsheet
 , gwsExe
 , grokExe
+, grokRequireLogin
 , telegramBotsExe
 , credentialsFile
 }:
@@ -30,6 +31,7 @@ let
       export GWS=${lib.escapeShellArg gwsExe}
       export GWS_BIN=${lib.escapeShellArg gwsExe}
       export BF_AGENT=${lib.escapeShellArg grokExe}
+      export BF_REQUIRE_LOGIN=${grokRequireLogin}
       export GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE=${lib.escapeShellArg credentialsFile}
       # Prefer absolute telegram-bots for ask (daemon PATH may be minimal).
       export PATH=${lib.escapeShellArg (builtins.dirOf telegramBotsExe)}:$PATH
