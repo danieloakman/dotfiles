@@ -35,6 +35,7 @@ in
           claude.enable = true;
         };
       };
+      t3code.serve.enable = true;
       orca.serve = {
         enable = true;
         # Tailscale MagicDNS — clients (akatosh, phone) dial this, not localhost.

@@ -4,9 +4,11 @@
 # Tailnet access is the desktop server's own port on each machine
 # (http://<magicdns>:3773), not a Tailscale Service name. A shared svc: name
 # can only point at one host, and the phone should add each computer itself.
+# Headless hosts run `serve` on the same port instead of the desktop app.
 { env, inputs, config, lib, pkgs, ... }:
 let
   cfg = config.my.programs.t3code;
+  inherit (cfg) serve;
   # Desktop scans upward from this port. The firewall hole matches the first
   # choice; a busy 3773 makes the app move and this rule miss it.
   tailnetPort = 3773;
@@ -36,6 +38,13 @@ in
       T3 Code (t3code): install via Home Manager's programs.t3code
     '';
 
+    serve.enable = lib.mkEnableOption ''
+      headless `t3 serve` as a Linux systemd user service on TCP
+      ${toString tailnetPort} (loopback only without `tailnet.enable`).
+      Pair with `t3 pair`. Leaves the desktop app loopback-only, since both
+      would share ~/.t3 and the port
+    '';
+
     tailnet.enable = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -57,11 +66,59 @@ in
           package = t3code;
         };
 
-        home.activation = lib.mkIf cfg.tailnet.enable {
+        home.activation = lib.mkIf (cfg.tailnet.enable && !serve.enable) {
           t3codeNetworkAccess = lib.hm.dag.entryAfter [ "writeBoundary" ] networkAccessActivation;
         };
       };
     }
+    {
+      assertions = [
+        {
+          assertion = !serve.enable || env.platform == "linux";
+          message = "my.programs.t3code.serve.enable is only supported on Linux.";
+        }
+      ];
+    }
+    (lib.mkIf serve.enable (env.selectPlatform {
+      linux = {
+        # Keep the user service up without an interactive login.
+        users.users.${env.user}.linger = true;
+
+        home-manager.users.${env.user}.systemd.user.services.t3code-serve = {
+          Unit = {
+            Description = "T3 Code headless server";
+            After = [ "network-online.target" ];
+            Wants = [ "network-online.target" ];
+            StartLimitIntervalSec = 0;
+          };
+          Service = {
+            WorkingDirectory = "%h";
+            # Prints a one-time pairing token (5 min TTL) to the user journal.
+            ExecStart = lib.escapeShellArgs [
+              (lib.getExe' t3code "t3")
+              "serve"
+              "--host"
+              (if cfg.tailnet.enable then "0.0.0.0" else "127.0.0.1")
+              "--port"
+              (toString tailnetPort)
+            ];
+            Restart = "always";
+            RestartSec = "30s";
+          };
+          Install.WantedBy = [ "default.target" ];
+        };
+
+        # Same OOM preference as orca-serve. t3 moves agents into its own scopes
+        # and sets their score to 300 itself.
+        my.services.appctl.services.t3code = {
+          description = "T3 Code headless server";
+          units = [ "t3code-serve.service" ];
+          scope = "user";
+          inherit (env) user;
+          oomScoreAdjust = config.my.services.appctl.agentRuntimeOomScoreAdjust;
+        };
+      };
+    }))
     (lib.mkIf cfg.tailnet.enable (env.selectPlatform {
       linux = {
         # Explicit on tailscale0 so this survives a change to trustedInterfaces.

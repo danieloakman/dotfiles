@@ -405,7 +405,7 @@ in
             units = [ "orca-serve.service" ];
             scope = "user";
             inherit (env) user;
-            oomScoreAdjust = 350;
+            oomScoreAdjust = config.my.services.appctl.agentRuntimeOomScoreAdjust;
           };
         };
       }))
