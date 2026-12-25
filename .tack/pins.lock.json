@@ -4,6 +4,7 @@
     "ags-desktop-shell": "github:danieloakman/ags-desktop-shell",
     "android-nixpkgs": "github:tadfisher/android-nixpkgs",
     "bun2nix": "github:nix-community/bun2nix",
+    "claude-code-manifest": "https://downloads.claude.ai/claude-code-releases/{tag}/manifest.zst.json",
     "copyparty": "github:9001/copyparty",
     "flake-utils": "github:numtide/flake-utils/11707dc2f618dd54ca8739b309ec4fc024de578b",
     "grok-bot": "github:jordangarrison/grok-bot-flake",
@@ -60,6 +61,14 @@
     "rev": "0f2a1f0b6f42cebe3b149bf62d38754c5e0e9729",
     "narHash": "sha256-9BMxlTxCCDAeoNLtb1a/st7udtTIJep+wpUzquA29VU=",
     "lastModified": 1784665499
+  },
+  "claude-code-manifest": {
+    "type": "fixed",
+    "url": "https://downloads.claude.ai/claude-code-releases/2.1.358/manifest.zst.json",
+    "sha256": "sha256-JUZbyCahf7eJEd9thFzjmt77Vr/xrmnpBqcx9EhWST4=",
+    "unpack": "file",
+    "tag": "2.1.358",
+    "version": "2.1.358"
   },
   "copyparty": {
     "type": "github",

@@ -1,4 +1,4 @@
-{ env, config, lib, pkgs, ... }:
+{ env, inputs, config, lib, pkgs, ... }:
 let
   cfg = config.my.programs.claude-code;
   jsonFormat = pkgs.formats.json { };
@@ -50,14 +50,23 @@ in
         includeCoAuthoredBy = false;
       };
 
-      # Weekly nixpkgs snapshot lags (2.1.322); Code Mode needs >= 2.1.323. Manifest is
-      # nixpkgs master's (checksums are of the claude.zst download). Drop once nixpkgs catches up.
+      # Weekly nixpkgs snapshot lags upstream Claude Code releases. The manifest (version +
+      # checksums of the claude.zst download) is the `claude-code-manifest` tack pin, so
+      # `tack update claude-code-manifest` moves to the latest release. Eval throws if that
+      # would downgrade the nixpkgs package; then drop this overlay.
       nixpkgs.overlays = [
-        (_final: prev: {
-          claude-code = prev.claude-code.override {
-            manifest = lib.importJSON ./claude-code-manifest.json;
-          };
-        })
+        (_final: prev:
+          let
+            manifest = lib.importJSON inputs.claude-code-manifest;
+            pkg = prev.claude-code.override { inherit manifest; };
+          in
+          {
+            claude-code =
+              if lib.versionOlder pkg.version prev.claude-code.version then
+                throw "claude-code-manifest pin (${pkg.version}) is older than nixpkgs (${prev.claude-code.version}); run `tack update claude-code-manifest` or drop the overlay in modules/programs/claude-code.nix"
+              else
+                pkg;
+          })
       ];
 
       home-manager.users.${env.user} = {
