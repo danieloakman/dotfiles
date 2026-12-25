@@ -412,6 +412,12 @@ in
       description = "Logical app services that appctl can turn on/off.";
     };
 
+    agentRuntimeOomScoreAdjust = lib.mkOption {
+      type = lib.types.int;
+      default = 350;
+      description = "Shared OOMScoreAdjust for coding-agent servers (Orca, T3 Code).";
+    };
+
     vitalUnits = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [
