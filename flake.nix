@@ -168,6 +168,8 @@
         ${linuxSystem} = {
           grok-build = self.packages.${linuxSystem}.grok-build;
           bun-scripts = self.packages.${linuxSystem}.bun-scripts;
+          opencode-openrouter-wrapper =
+            nixpkgs.legacyPackages.${linuxSystem}.callPackage ./modules/programs/opencode/_openrouter-wrapper-test.nix { };
         };
         ${darwinSystem} = {
           grok-build = self.packages.${darwinSystem}.grok-build;

@@ -56,10 +56,10 @@ check-headroom-auto-mode version="":
     HEADROOM_UNIT_ENV="$env" LD_LIBRARY_PATH="$lib/lib" UV_PYTHON="$py/bin/python3" \
       nix shell nixpkgs#bun nixpkgs#uv -c bun '{{ repo }}/modules/services/headroom/check-auto-mode.ts' {{ version }}
 
-# Build the flake `checks` outputs (bun-scripts and grok-build packages).
+# Build the flake `checks` outputs (bun-scripts, grok-build, opencode OpenRouter wrapper).
 [linux]
 check-flake-checks:
-    nix build --no-link .#checks.x86_64-linux.bun-scripts .#checks.x86_64-linux.grok-build
+    nix build --no-link .#checks.x86_64-linux.bun-scripts .#checks.x86_64-linux.grok-build .#checks.x86_64-linux.opencode-openrouter-wrapper
 
 edit-secrets:
     nix shell 'nixpkgs#sops' -c sops '{{ repo }}/secrets/secrets.yaml'
