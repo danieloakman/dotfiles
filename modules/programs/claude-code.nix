@@ -50,23 +50,16 @@ in
         includeCoAuthoredBy = false;
       };
 
-      # Weekly nixpkgs snapshot lags upstream Claude Code releases. The manifest (version +
-      # checksums of the claude.zst download) is the `claude-code-manifest` tack pin, so
-      # `tack update claude-code-manifest` moves to the latest release. Eval throws if that
-      # would downgrade the nixpkgs package; then drop this overlay.
+      # Weekly nixpkgs snapshot lags upstream Claude Code releases. Take only claude-code
+      # from the `nixpkgs-unstable` tack pin (bump: `tack update nixpkgs-unstable`).
       nixpkgs.overlays = [
-        (_final: prev:
-          let
-            manifest = lib.importJSON inputs.claude-code-manifest;
-            pkg = prev.claude-code.override { inherit manifest; };
-          in
-          {
-            claude-code =
-              if lib.versionOlder pkg.version prev.claude-code.version then
-                throw "claude-code-manifest pin (${pkg.version}) is older than nixpkgs (${prev.claude-code.version}); run `tack update claude-code-manifest` or drop the overlay in modules/programs/claude-code.nix"
-              else
-                pkg;
-          })
+        (_final: prev: {
+          claude-code =
+            (import inputs.nixpkgs-unstable {
+              inherit (prev.stdenv.hostPlatform) system;
+              config.allowUnfree = true;
+            }).claude-code;
+        })
       ];
 
       home-manager.users.${env.user} = {

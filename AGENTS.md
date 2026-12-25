@@ -80,4 +80,4 @@ After a nixpkgs bump, if a Rust package fails with `AWS_LC_SYS_USE_SYSTEM`, miss
 
 ### Claude Code version
 
-`modules/programs/claude-code.nix` overlays nixpkgs' `claude-code` with the manifest from the `claude-code-manifest` tack pin (fixed pin of `downloads.claude.ai/.../<latest>/manifest.zst.json`). Bump: `tack update claude-code-manifest`, then `just check-host mara`. A daily workflow (`update-claude-code.yml`) opens that PR. Eval throws if the pin is older than nixpkgs' version; then drop the overlay.
+`modules/programs/claude-code.nix` overlays `claude-code` from the `nixpkgs-unstable` tack pin (only that package; everything else uses the weekly `nixpkgs` pin). Bump manually: `tack update nixpkgs-unstable`, then `just check-host mara`. Drop the overlay once the weekly pin catches up.

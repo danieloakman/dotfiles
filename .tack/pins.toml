@@ -131,9 +131,5 @@ follows = { nixpkgs = "nixpkgs", flake-utils = "flake-utils" }
 url = "github:jordangarrison/grok-bot-flake"
 follows = { nixpkgs = "nixpkgs" }
 
-[inputs.claude-code-manifest]
-url = "https://downloads.claude.ai/claude-code-releases/{tag}/manifest.zst.json"
-type = "fixed"
-unpack = "file"
-tag = "{version}"
-tags_from = "https://downloads.claude.ai/claude-code-releases/latest"
+[inputs.nixpkgs-unstable]
+url = "github:NixOS/nixpkgs/nixos-unstable"
