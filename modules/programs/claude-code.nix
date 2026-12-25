@@ -1,4 +1,4 @@
-{ env, config, lib, pkgs, ... }:
+{ env, inputs, config, lib, pkgs, ... }:
 let
   cfg = config.my.programs.claude-code;
   jsonFormat = pkgs.formats.json { };
@@ -50,13 +50,17 @@ in
         includeCoAuthoredBy = false;
       };
 
-      # Weekly nixpkgs snapshot lags (2.1.322); Code Mode needs >= 2.1.323. Manifest is
-      # nixpkgs master's (checksums are of the claude.zst download). Drop once nixpkgs catches up.
+      # Weekly nixpkgs snapshot lags upstream Claude Code releases. Take only claude-code
+      # from the `nixpkgs-unstable` tack pin (bump: `tack update nixpkgs-unstable`).
       nixpkgs.overlays = [
         (_final: prev: {
-          claude-code = prev.claude-code.override {
-            manifest = lib.importJSON ./claude-code-manifest.json;
-          };
+          inherit
+            (import inputs.nixpkgs-unstable {
+              inherit (prev.stdenv.hostPlatform) system;
+              config.allowUnfree = true;
+            })
+            claude-code
+            ;
         })
       ];
 

@@ -130,3 +130,6 @@ follows = { nixpkgs = "nixpkgs", flake-utils = "flake-utils" }
 [inputs.grok-bot]
 url = "github:jordangarrison/grok-bot-flake"
 follows = { nixpkgs = "nixpkgs" }
+
+[inputs.nixpkgs-unstable]
+url = "github:NixOS/nixpkgs/nixos-unstable"
