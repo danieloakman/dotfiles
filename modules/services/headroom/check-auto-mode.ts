@@ -1,7 +1,10 @@
 // Offline check that headroom passes Claude Code's auto mode safety check
 // through: `safeguards` goes upstream, `safeguard_results` comes back in
 // `message_delta`, including on the buffered CCR path (broken before 0.40).
+// Also covers a server-side `headroom_retrieve` round trip, and that headroom
+// starts at all with the module's real unit environment (bind host included).
 // Run with `just check-headroom-auto-mode [version]`; no API calls are made.
+// Lives beside the module, not in bun-scripts: repo-only, never installed.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,11 +14,22 @@ const pinned = readFileSync(
   "utf8",
 ).match(/version = "([^"]+)"/)![1];
 const version = process.argv[2] || pinned;
+// The unit's `Environment=` list, evaluated from the host config by the recipe.
+if (!process.env.HEADROOM_UNIT_ENV)
+  throw new Error("HEADROOM_UNIT_ENV unset: run via just");
+const unitEnv = Object.fromEntries(
+  (JSON.parse(process.env.HEADROOM_UNIT_ENV) as string[]).map((e) => {
+    const i = e.indexOf("=");
+    return [e.slice(0, i), e.slice(i + 1)];
+  }),
+);
 const BETA = "dangerous-tool-use-2026-09-03";
 const verdicts = { status: "checked" };
 
 let forwarded = true;
 let buffered = 0;
+let retrieveAsked = false;
+let retrieved = false;
 const upstream = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
@@ -39,6 +53,26 @@ const upstream = Bun.serve({
     };
     if (!body.stream) {
       buffered++;
+      // Play a model that expands a compression marker once.
+      const sent = JSON.stringify(body.messages);
+      retrieved ||= sent.includes('"tool_use_id":"toolu_retrieve"');
+      const hash = sent.match(/hash=([a-f0-9]{12,})/)?.[1];
+      if (hash && !retrieveAsked) {
+        retrieveAsked = true;
+        return Response.json({
+          ...message,
+          content: [
+            {
+              type: "tool_use",
+              id: "toolu_retrieve",
+              name: "headroom_retrieve",
+              input: { hash },
+            },
+          ],
+          stop_reason: "tool_use",
+          ...results,
+        });
+      }
       return Response.json({
         ...message,
         content: [{ type: "text", text: "ok" }],
@@ -84,19 +118,16 @@ const proxy = Bun.spawn(
   {
     env: {
       ...process.env,
+      ...unitEnv,
       // Own workspace so the live proxy's state is untouched.
       HOME: home,
       HEADROOM_WORKSPACE_DIR: join(home, ".headroom"),
       UV_CACHE_DIR: process.env.UV_CACHE_DIR ?? `${process.env.HOME}/.cache/uv`,
-      HEADROOM_TELEMETRY: "off",
-      HEADROOM_HOST: "127.0.0.1",
       HEADROOM_PORT: String(port),
-      HEADROOM_MODE: "token",
-      HEADROOM_OUTPUT_SHAPER: "1",
       ANTHROPIC_TARGET_API_URL: `http://127.0.0.1:${upstream.port}`,
     },
     stdout: "ignore",
-    stderr: process.env.DEBUG ? "inherit" : "ignore",
+    stderr: "pipe",
   },
 );
 
@@ -123,13 +154,19 @@ const turn = (id: string, output: string) =>
     },
   );
 
+const stderr = new Response(proxy.stderr).text();
+
 let failure = "";
 try {
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; ; i++) {
     if ((await fetch(`${base}/health`).catch(() => null))?.ok) break;
-    if (i > 150 || proxy.exitCode !== null)
-      throw new Error("headroom did not start");
+    if (i > 150 || proxy.exitCode !== null) {
+      proxy.kill();
+      throw new Error(
+        `headroom did not start:\n${(await stderr).slice(-1500)}`,
+      );
+    }
     await Bun.sleep(2000);
   }
   for (const [i, output] of [log, "ok", "ok"].entries()) {
@@ -169,6 +206,7 @@ try {
   if (!forwarded)
     failure ||= "safeguards field or beta header not sent upstream";
   if (!buffered) failure ||= "buffered CCR path not exercised";
+  if (!retrieved) failure ||= "headroom_retrieve round trip not exercised";
 } finally {
   proxy.kill();
   await proxy.exited;
@@ -177,6 +215,6 @@ try {
 }
 
 console.log(
-  `headroom ${version}: ${failure ? `FAIL (${failure})` : "OK"}, ${buffered} buffered request(s)`,
+  `headroom ${version}: ${failure ? `FAIL (${failure})` : "OK"}, ${buffered} buffered request(s), bind ${unitEnv.HEADROOM_HOST}`,
 );
 process.exit(failure ? 1 : 0);

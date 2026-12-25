@@ -101,6 +101,9 @@ in
             Environment = [
               "HEADROOM_TELEMETRY=off"
               "HEADROOM_HOST=0.0.0.0"
+              # 0.40+ refuses a tokenless non-loopback bind without this; the
+              # firewall is what limits it to tailscale0 (see file header).
+              "HEADROOM_ALLOW_UNAUTHENTICATED_BIND=1"
               "HEADROOM_PORT=${portStr}"
               # Match the old Docker image (0.5.25) default: compress history for
               # token savings. Newer CLI defaults to cache mode (prefix-freeze),
