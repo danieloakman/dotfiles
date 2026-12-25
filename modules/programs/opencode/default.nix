@@ -104,6 +104,10 @@ let
     else if builtins.length ids == 1 then lib.head ids
     else null;
 
+  # Darwin has no sops secrets, so opencode stays unwrapped there.
+  hasOpenrouterKey =
+    env.platform == "linux" && builtins.hasAttr "openrouter_api_key" (config.sops.secrets or { });
+
   mlxDiscoverModels = cfg.providers.mlx.discover-models;
   mlxModelsDiscoveryPluginDir =
     "${env.home}/.config/opencode/plugins/mlx-models-discovery";
@@ -304,6 +308,10 @@ in
         programs.opencode = {
           enable = true;
           enableMcpIntegration = true;
+          # Also what `opencode-web` runs.
+          package = lib.mkIf hasOpenrouterKey (pkgs.callPackage ./_openrouter-wrapper.nix {
+            keyFile = config.sops.secrets.openrouter_api_key.path;
+          });
           settings = opencodeSettings;
           web = lib.mkIf cfg.web.enable {
             enable = true;
