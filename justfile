@@ -56,10 +56,10 @@ check-headroom-auto-mode version="":
     HEADROOM_UNIT_ENV="$env" LD_LIBRARY_PATH="$lib/lib" UV_PYTHON="$py/bin/python3" \
       nix shell nixpkgs#bun nixpkgs#uv -c bun '{{ repo }}/modules/services/headroom/check-auto-mode.ts' {{ version }}
 
-# Build the flake `checks` outputs (bun-scripts package, opencode-cursor-proxy).
+# Build the flake `checks` outputs (bun-scripts and grok-build packages).
 [linux]
 check-flake-checks:
-    nix build --no-link .#checks.x86_64-linux.bun-scripts .#checks.x86_64-linux.opencode-cursor-proxy
+    nix build --no-link .#checks.x86_64-linux.bun-scripts .#checks.x86_64-linux.grok-build
 
 edit-secrets:
     nix shell 'nixpkgs#sops' -c sops '{{ repo }}/secrets/secrets.yaml'
@@ -162,6 +162,39 @@ check-vuln-monitor:
     nix-store --realise "$drv" >/dev/null
     echo "vuln-monitor scripts build OK"
 
+# Offline assertions on grok-sandboxed and the headless consumers (mara). No login.
+check-grok:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cfg='.#nixosConfigurations.mara.config'
+    hm="$cfg.home-manager.users.dano"
+    realise() { nix-store --realise "$1" >/dev/null; }
+    out_of() {
+      # HM renders ExecStart as a list, NixOS as a string.
+      str='x: let s = if builtins.isList x then builtins.head x else x; in'
+      drv=$(nix eval --raw "$1" --apply "$str builtins.head (builtins.attrNames (builtins.getContext s))" | sed 's/^!.*!//')
+      realise "$drv"
+      nix eval --raw "$1" --apply "$str s"
+    }
+    has() { grep -qF -- "$2" "$1" || { echo "check-grok: '$2' missing in $1" >&2; exit 1; }; }
+
+    paperless=$(out_of "$hm.systemd.user.services.paperless-triage.Service.ExecStart")
+    for s in grok-require-login '--background-wait-timeout 600'; do has "$paperless" "$s"; done
+    [ "$(nix eval --raw "$hm.systemd.user.services.paperless-triage.Service.TimeoutStartSec")" = 30min ]
+
+    scan=$(out_of "$cfg.systemd.services.vuln-monitor.serviceConfig.ExecStart")
+    triage=$(grep -om1 '/nix/store/[^ ]*/bin/vuln-monitor-triage' "$scan")
+    for s in grok-require-login '--background-wait-timeout'; do has "$triage" "$s"; done
+
+    drv=$(nix eval --raw "$hm.home.packages" \
+      --apply 'ps: (builtins.head (builtins.filter (p: (p.name or "") == "grok-sandboxed") ps)).drvPath')
+    sandboxed=$(nix-store --realise "$drv")/bin/grok-sandboxed
+    spec=$(grep -om1 '/nix/store/[^"]*-grok-sandboxed-spec.json' "$sandboxed")
+    for s in '"$HOME/.grok"' 'GROK_DISABLE_AUTOUPDATER'; do has "$spec" "$s"; done
+    allowlist=$(grep -o '/nix/store/[^"]*-sandbox-allowlist.json' "$spec")
+    for s in '"x.ai"' '"grok.com"'; do has "$allowlist" "$s"; done
+    echo "grok assertions OK"
+
 # Evaluate every Linux host (drvPath only; no build). Used by CI.
 [linux]
 check-hosts:
@@ -191,7 +224,7 @@ browser-login:
 
 # What CI runs locally for this platform. ci.yml calls these same recipes.
 [linux]
-ci: fmt-check lint test-git-hooks check-skills check-scripts check-ts check-flake-checks check-hosts check-vuln-monitor
+ci: fmt-check lint test-git-hooks check-skills check-scripts check-ts check-flake-checks check-hosts check-vuln-monitor check-grok test-telegram-bots
 
 [macos]
 ci: fmt-check lint test-git-hooks check-skills check-scripts check-hosts

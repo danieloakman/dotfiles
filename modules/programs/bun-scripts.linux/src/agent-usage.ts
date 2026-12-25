@@ -165,9 +165,7 @@ async function claude(): Promise<ProviderUsage> {
 // ---------- Cursor ----------
 
 /**
- * Mirrors the key source of the cursor-agent wrapper (`apiKeyPackage` in modules/programs/cursor.nix):
- * Linux reads the sops secret file, Darwin runs `pass`. CURSOR_API_KEY overrides (what the wrapper exports).
- * The wrapper itself can't be reused directly: it exec's cursor-cli, which has no usage command.
+ * Linux reads the sops secret file, Darwin runs `pass`. CURSOR_API_KEY overrides.
  */
 function cursorApiKey(): string | null {
 	const env = process.env.CURSOR_API_KEY?.trim();
@@ -192,7 +190,7 @@ async function cursor(): Promise<ProviderUsage> {
 			error:
 				'no Cursor API key (CURSOR_API_KEY, or sops secret /run/secrets/cursor_api_key on Linux)'
 		};
-	// Same exchange cursor-agent does for --api-key; the result is held in memory only.
+	// API key to access token exchange; the result is held in memory only.
 	let accessToken: string;
 	try {
 		const ex = await getJson('https://api2.cursor.sh/auth/exchange_user_api_key', {

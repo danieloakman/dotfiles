@@ -4,7 +4,7 @@ description: >-
   Auto-classify Paperless-ngx documents tagged triage: set title, document
   type, correspondent, and tags via the REST API, then remove the triage tag.
   Invoke with /paperless-triage or when the paperless-triage timer launches
-  cursor-agent — do not auto-run from ambient Paperless chat.
+  grok — do not auto-run from ambient Paperless chat.
 disable-model-invocation: true
 ---
 
@@ -81,8 +81,8 @@ applied).
 
 ```bash
 # On the Paperless host, with secrets available:
-cursor-agent -p --force --trust --workspace "$DOTFILES_DIR" \
-  "Follow the paperless-triage skill. Auto-apply. Process triage-tagged documents."
+grok --trust --always-approve --cwd "$DOTFILES_DIR" \
+  -p "Follow the paperless-triage skill. Auto-apply. Process triage-tagged documents."
 ```
 
 The systemd timer only starts this agent when the triage queue count is ≥ `@threshold@`,

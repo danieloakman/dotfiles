@@ -155,7 +155,7 @@
     in
     {
       packages = forAllSystems (pkgs: {
-        opencode-cursor-proxy = pkgs.callPackage ./modules/programs/opencode/cursor-proxy/_package.nix { };
+        grok-build = pkgs.callPackage ./modules/programs/grok/_package.nix { };
       } // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == linuxSystem) {
         bun-scripts = pkgs.callPackage ./modules/programs/bun-scripts.linux/_package.nix {
           inherit bun2nix;
@@ -166,11 +166,11 @@
 
       checks = {
         ${linuxSystem} = {
-          opencode-cursor-proxy = self.packages.${linuxSystem}.opencode-cursor-proxy;
+          grok-build = self.packages.${linuxSystem}.grok-build;
           bun-scripts = self.packages.${linuxSystem}.bun-scripts;
         };
         ${darwinSystem} = {
-          opencode-cursor-proxy = self.packages.${darwinSystem}.opencode-cursor-proxy;
+          grok-build = self.packages.${darwinSystem}.grok-build;
         };
       };
 

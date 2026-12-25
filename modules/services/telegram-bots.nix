@@ -199,7 +199,8 @@ let
               inherit bun2nix;
             }) "expenses-spreadsheet";
           gwsExe = lib.getExe gws.packages.${system}.default;
-          cursorAgentExe = lib.getExe config.my.programs.cursor.agent.apiKeyPackage;
+          grokExe = lib.getExe config.my.programs.grok.package;
+          grokRequireLogin = config.my.programs.grok.requireLogin;
           telegramBotsExe = lib.getExe cfg.package;
           credentialsFile = "${env.home}/Sync/secrets/google/gws_credentials.json";
         }
@@ -271,12 +272,8 @@ in
             message = "my.services.telegram-bots.instances.brown-fam.enable requires my.programs.gws.enable.";
           }
           {
-            assertion = config.my.programs.cursor.agent.enable;
-            message = "my.services.telegram-bots.instances.brown-fam.enable requires my.programs.cursor.agent.enable.";
-          }
-          {
-            assertion = config.my.programs.cursor.agent.hasApiKey;
-            message = "my.services.telegram-bots.instances.brown-fam.enable requires cursor_api_key (apiKeyPackage).";
+            assertion = config.my.programs.grok.enable;
+            message = "my.services.telegram-bots.instances.brown-fam.enable requires my.programs.grok.enable.";
           }
         ];
 

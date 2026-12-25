@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for _lib.sh with stubbed cursor-agent / telegram-bots / expenses CLI / gws.
+# Tests for _lib.sh with stubbed grok / telegram-bots / expenses CLI / gws.
 # Run: bash modules/services/telegram-bots/tests/test_lib.sh (needs jq, python3, flock)
 set -euo pipefail
 
@@ -8,17 +8,18 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 fails=0
 
-# Stubs. cursor-agent prints $STUB_CURSOR_OUT, records its prompt and (when
+# Stubs. grok prints $STUB_GROK_OUT, records its prompt and (when
 # STUB_PRESS_AUTO=1) presses Auto-confirm on the working message mid-run.
 # telegram-bots post logs {edit,buttons,text} per call and prints a message id.
 # expenses/gws record calls; gws insert prints an id.
-cat >"$tmp/cursor" <<'S'
+cat >"$tmp/grok" <<'S'
 #!/usr/bin/env bash
 printf '%s' "${@: -1}" >"$STUB_DIR/prompt"
+printf '%s\n' "${@:1:$#-1}" >"$STUB_DIR/argv"
 if [ "${STUB_PRESS_AUTO:-}" = 1 ]; then
   "$STUB_DIR/press" "w:$(basename "$BF_STATE_DIR"/*.json .json)"
 fi
-printf '%s' "$STUB_CURSOR_OUT"
+printf '%s' "$STUB_GROK_OUT"
 S
 cat >"$tmp/telegram-bots" <<'S'
 #!/usr/bin/env bash
@@ -64,10 +65,14 @@ export TELEGRAM_BOTS_CALLBACK_DATA="$1" TELEGRAM_BOTS_CALLBACK_MESSAGE_ID="${2:-
 source "$LIB"
 bf_handle_callback
 S
-chmod +x "$tmp"/cursor "$tmp"/telegram-bots "$tmp"/expenses "$tmp"/gws "$tmp"/press
+chmod +x "$tmp"/grok "$tmp"/telegram-bots "$tmp"/expenses "$tmp"/gws "$tmp"/press
 
-export STUB_DIR="$tmp" CURSOR_AGENT="$tmp/cursor" EXPENSES_SPREADSHEET="$tmp/expenses" GWS="$tmp/gws"
+export STUB_DIR="$tmp" BF_AGENT="$tmp/grok" EXPENSES_SPREADSHEET="$tmp/expenses" GWS="$tmp/gws"
 export LIB="$here/../_lib.sh" BF_STATE_DIR="$tmp/state"
+# Fake login so the real gate passes without touching the user's ~/.grok.
+unset XAI_API_KEY
+export BF_REQUIRE_LOGIN="$here/../../../programs/grok/_require-login.sh" GROK_HOME="$tmp/grok-home"
+mkdir -p "$GROK_HOME" && echo stub >"$GROK_HOME/auth.json"
 export PATH="$tmp:$PATH" TELEGRAM_BOTS_INSTANCE=brown-fam TELEGRAM_BOTS_USER_ID=2
 export TELEGRAM_BOTS_CONTEXT='{"payers":[{"name":"Dan","aliases":["daniel"],"telegramId":1},{"name":"Trotty","aliases":["sheridan"],"telegramId":2}]}'
 # shellcheck disable=SC1091
@@ -96,7 +101,7 @@ press() { "$tmp/press" "$@"; }
 
 # --- Working message first, Auto-confirm button ---
 reset
-export STUB_CURSOR_OUT='{"action":"expense","amount":"9","description":"coffee"}'
+export STUB_GROK_OUT='{"action":"expense","amount":"9","description":"coffee"}'
 bf_handle_default coffee >/dev/null
 id="$(rec_id)"
 check "working: first post" "$(post 1 | jq -r .text)" "Working on it..."
@@ -105,6 +110,14 @@ check "ready: edits working message" "$(post 2 | jq -r .edit)" "101"
 check "ready: summary" "$(last_text)" "Log expense?"
 check "ready: confirm/cancel buttons" "$(last_buttons)" "Confirm=c:$id:y | Cancel=c:$id:n"
 [ ! -e "$tmp/expenses.log" ] && ok "ready: nothing logged before confirm" || bad "logged early"
+
+# --- Guest-input flags on the grok call ---
+argv=" $(tr '\n' ' ' <"$tmp/argv")"
+for flag in "--permission-mode default" "--deny *" --disable-web-search --no-subagents --no-memory --no-wait-for-background; do
+  check "grok argv: $flag" "$argv" " $flag "
+done
+refute "grok argv: no --trust" "$argv" "--trust"
+refute "grok argv: no --always-approve" "$argv" "--always-approve"
 
 # --- Confirm performs once, shows Undo ---
 press "c:$id:y"
@@ -164,7 +177,7 @@ press "u:$id" & press "u:$id" & wait
 
 # --- Multi-expense: one prompt, all logged, undo reverts all ---
 reset
-export STUB_CURSOR_OUT='{"action":"expenses","expenses":[{"amount":13.49,"description":"Too Good To Go"},{"amount":"37.50","description":"Oporto"}]}'
+export STUB_GROK_OUT='{"action":"expenses","expenses":[{"amount":13.49,"description":"Too Good To Go"},{"amount":"37.50","description":"Oporto"}]}'
 export TELEGRAM_BOTS_TEXT=$'@BrownFamBot $13.49 too good to go- I paid\n\n$37.50 Oporto- I paid'
 bf_handle_default @BrownFamBot '$13.49' too >/dev/null
 id="$(rec_id)"
@@ -196,7 +209,7 @@ unset TELEGRAM_BOTS_TEXT
 
 # --- Per-expense payer names ---
 reset
-export STUB_CURSOR_OUT='{"action":"expenses","expenses":[{"amount":"5","description":"a","payer":"dan"},{"amount":"6","description":"b"}]}'
+export STUB_GROK_OUT='{"action":"expenses","expenses":[{"amount":"5","description":"a","payer":"dan"},{"amount":"6","description":"b"}]}'
 bf_handle_default x >/dev/null
 press "c:$(rec_id):y"
 check "multi: per-expense payer" "$(cat "$tmp/expenses.log")" "--paid-by Dan --date $today 5 a"
@@ -204,7 +217,7 @@ check "multi: sender fallback" "$(cat "$tmp/expenses.log")" "--paid-by Trotty --
 
 # --- Unknown payer blocks the whole batch; working message becomes the error ---
 reset
-export STUB_CURSOR_OUT='{"action":"expenses","expenses":[{"amount":"5","description":"a","payer":"bob"}]}'
+export STUB_GROK_OUT='{"action":"expenses","expenses":[{"amount":"5","description":"a","payer":"bob"}]}'
 bf_handle_default x >/dev/null
 check "multi: unknown payer reported" "$(last_text)" "don't know a payer named bob"
 [ -z "$(last_buttons)" ] && ok "multi: error has no buttons" || bad "error buttons"
@@ -213,7 +226,7 @@ check "multi: unknown payer reported" "$(last_text)" "don't know a payer named b
 # --- Reply chain ---
 reset
 export TELEGRAM_BOTS_REPLY_TO_TEXT='Log both the $13.49 Too Good To Go and $37.50 Oporto, or just one?'
-export STUB_CURSOR_OUT='{"action":"expenses","expenses":[{"amount":"13.49","description":"Too Good To Go"},{"amount":"37.50","description":"Oporto"}]}'
+export STUB_GROK_OUT='{"action":"expenses","expenses":[{"amount":"13.49","description":"Too Good To Go"},{"amount":"37.50","description":"Oporto"}]}'
 bf_handle_default Both >/dev/null
 press "c:$(rec_id):y"
 check "reply: prompt carries replied-to text" "$(cat "$tmp/prompt")" "or just one?"
@@ -223,7 +236,7 @@ unset TELEGRAM_BOTS_REPLY_TO_TEXT
 
 # --- Clarification replaces the working message ---
 reset
-export STUB_CURSOR_OUT='{"action":"none","reply":"which?"}'
+export STUB_GROK_OUT='{"action":"none","reply":"which?"}'
 bf_handle_default hello >/dev/null
 check "none: working message edited" "$(last_text)" "which?"
 [ -z "$(last_buttons)" ] && ok "none: no buttons" || bad "none buttons"
@@ -231,7 +244,7 @@ check "none: working message edited" "$(last_text)" "which?"
 
 # --- Help text no longer promises a pre-save confirm ---
 reset
-export STUB_CURSOR_OUT='{"action":"none"}'
+export STUB_GROK_OUT='{"action":"none"}'
 bf_handle_default hello >/dev/null
 check "help: mentions Auto-confirm and Undo" "$(last_text)" "Auto-confirm while it works and Undo afterwards"
 refute "help: old wording gone" "$(last_text)" "you confirm before it is saved"
@@ -273,5 +286,14 @@ press "u:../../etc/passwd"
 press "c:aaaaaaaaaaaa:y" 77
 check "callback: expired edits message" "$(last_post | jq -r .edit)" "77"
 check "callback: expired text" "$(last_text)" "expired"
+
+# --- Not signed in: clear message, grok never runs ---
+reset
+rm "$GROK_HOME/auth.json"
+(bf_handle_default coffee) >/dev/null 2>&1 || true
+check "no login: message" "$(last_text)" "grok login"
+refute "no login: nothing to confirm" "$(last_buttons)" "Confirm="
+[ ! -e "$tmp/prompt" ] && ok "no login: grok not run" || bad "no login: grok ran"
+XAI_API_KEY=stub "$BF_REQUIRE_LOGIN" && ok "no login: XAI_API_KEY accepted" || bad "api key rejected"
 
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

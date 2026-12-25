@@ -53,6 +53,9 @@ jobs:
       - name: Build vuln-monitor scripts (shellcheck)
         if: matrix.host == 'mara'
         run: nix shell nixpkgs#just -c just check-vuln-monitor
+      - name: Assert grok consumers (offline)
+        if: matrix.host == 'mara'
+        run: nix shell nixpkgs#just nixpkgs#jq -c just check-grok test-telegram-bots
 
   nix-darwin:
     # macos-14 retired 2026-11-02; use arm64 macos-15 (same M1 class).

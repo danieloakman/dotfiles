@@ -31,7 +31,6 @@ in
         enable = true;
         # web.enable = true;
         providers = {
-          cursor.enable = true;
           claude.enable = true;
         };
       };

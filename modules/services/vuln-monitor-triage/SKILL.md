@@ -4,7 +4,7 @@ description: >-
   Triage vuln-monitor feed hits and vulnix findings against this flake: pick
   not_affected, easy_fix (PR), or needs_review; emit a final JSON verdict.
   Timer-only skill (nix store path via $VULN_SKILL; not ~/.claude/skills).
-  Use when the vuln-monitor timer launches cursor-agent, or when classifying
+  Use when the vuln-monitor timer launches grok, or when classifying
   whether a security advisory needs a Nix/dotfiles change on these hosts.
 ---
 

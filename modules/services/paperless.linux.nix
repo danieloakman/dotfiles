@@ -8,9 +8,9 @@ let
   hasApiToken = builtins.hasAttr "paperless_api_token" (config.sops.secrets or { });
   triageCfg = cfg.triage;
   agentsOn = config.my.programs.agents.enable;
-  cursorAgentOn = config.my.programs.cursor.agent.enable;
+  grokOn = config.my.programs.grok.enable;
   tokenPath = config.sops.secrets.paperless_api_token.path or "/run/secrets/paperless_api_token";
-  cursorAgentExe = lib.getExe config.my.programs.cursor.agent.apiKeyPackage;
+  grokExe = lib.getExe config.my.programs.grok.package;
   dotfilesDir = "${env.home}/repos/personal/dotfiles";
 
   manageBin = "/run/current-system/sw/bin/paperless-manage";
@@ -63,7 +63,7 @@ let
       PAPERLESS_URL=${lib.escapeShellArg localUrl}
       TOKEN_FILE=${lib.escapeShellArg tokenPath}
       DOTFILES_DIR=${lib.escapeShellArg dotfilesDir}
-      CURSOR_AGENT=${lib.escapeShellArg cursorAgentExe}
+      GROK=${lib.escapeShellArg grokExe}
 
       if [[ ! -r "$TOKEN_FILE" ]]; then
         echo "paperless-triage: token file not readable: $TOKEN_FILE" >&2
@@ -123,12 +123,15 @@ let
         fi
       fi
 
-      echo "paperless-triage: ''${reason}; starting cursor-agent"
+      ${config.my.programs.grok.requireLogin}
+
+      echo "paperless-triage: ''${reason}; starting grok"
       export PAPERLESS_URL PAPERLESS_TOKEN_FILE="$TOKEN_FILE"
       # Not a global skill: name the store path so the agent still loads it.
-      exec "$CURSOR_AGENT" -p --force --trust \
-        --workspace "$DOTFILES_DIR" \
-        "Read ${paperlessTriageSkill}/SKILL.md and follow that skill exactly. Auto-apply. Process documents with the ''${TAG_NAME} tag (queue count was ''${count}). Prefer http://127.0.0.1 for PAPERLESS_URL if on this host. Token file: \$PAPERLESS_TOKEN_FILE."
+      exec "$GROK" --trust --always-approve \
+        --cwd "$DOTFILES_DIR" \
+        --background-wait-timeout 600 \
+        -p "Read ${paperlessTriageSkill}/SKILL.md and follow that skill exactly. Auto-apply. Process documents with the ''${TAG_NAME} tag (queue count was ''${count}). Prefer http://127.0.0.1 for PAPERLESS_URL if on this host. Token file: \$PAPERLESS_TOKEN_FILE."
     '';
   };
 in
@@ -154,7 +157,7 @@ in
     };
     triage = {
       enable = lib.mkEnableOption ''
-        Install the paperless-triage skill and a user timer that runs cursor-agent
+        Install the paperless-triage skill and a user timer that runs grok
         when at least `threshold` documents have the triage tag, or when the
         oldest triage document is older than `max-age`.
       '' // {
@@ -163,14 +166,14 @@ in
       threshold = lib.mkOption {
         type = lib.types.ints.positive;
         default = 10;
-        description = "Minimum triage-tagged document count before starting cursor-agent.";
+        description = "Minimum triage-tagged document count before starting grok.";
       };
       max-age = lib.mkOption {
         type = lib.types.str;
         default = "1 day";
         description = ''
           GNU date relative duration. If the oldest triage-tagged document (by
-          `added`) is older than this, run cursor-agent even when below threshold.
+          `added`) is older than this, run grok even when below threshold.
         '';
       };
       tag = lib.mkOption {
@@ -287,12 +290,8 @@ in
           message = "my.services.paperless.triage.enable requires my.programs.agents.enable.";
         }
         {
-          assertion = cursorAgentOn;
-          message = "my.services.paperless.triage.enable requires my.programs.cursor.agent.enable.";
-        }
-        {
-          assertion = config.my.programs.cursor.agent.hasApiKey;
-          message = "my.services.paperless.triage.enable requires cursor_api_key (apiKeyPackage).";
+          assertion = grokOn;
+          message = "my.services.paperless.triage.enable requires my.programs.grok.enable.";
         }
         {
           assertion = hasApiToken;
@@ -309,17 +308,19 @@ in
 
         systemd.user.services.paperless-triage = {
           Unit = {
-            Description = "Paperless AI triage (cursor-agent when queue >= ${toString triageCfg.threshold} or oldest > ${triageCfg.max-age})";
+            Description = "Paperless AI triage (grok when queue >= ${toString triageCfg.threshold} or oldest > ${triageCfg.max-age})";
             After = [ "network-online.target" ];
           };
           Service = {
             Type = "oneshot";
             ExecStart = lib.getExe paperlessTriageRun;
+            # oneshot defaults to no timeout; bound a hung agent run.
+            TimeoutStartSec = "30min";
           };
         };
 
         systemd.user.timers.paperless-triage = {
-          Unit.Description = "Check Paperless triage queue for cursor-agent classification";
+          Unit.Description = "Check Paperless triage queue for grok classification";
           Timer = {
             OnBootSec = triageCfg.interval;
             OnUnitActiveSec = triageCfg.interval;
