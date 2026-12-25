@@ -44,6 +44,18 @@ check-ts:
       bun test --path-ignore-patterns "**/ai.test.ts"
     '
 
+# Does headroom pass Claude Code's auto mode safety check through? Run after a
+# headroom bump; offline against a fake upstream, but downloads the PyPI package.
+[linux]
+check-headroom-auto-mode version="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    lib=$(nix build --no-link --print-out-paths nixpkgs#stdenv.cc.cc.lib)
+    py=$(nix build --no-link --print-out-paths nixpkgs#python313)
+    env=$(nix eval --json '{{ repo }}#nixosConfigurations.mara.config.home-manager.users.dano.systemd.user.services.headroom.Service.Environment')
+    HEADROOM_UNIT_ENV="$env" LD_LIBRARY_PATH="$lib/lib" UV_PYTHON="$py/bin/python3" \
+      nix shell nixpkgs#bun nixpkgs#uv -c bun '{{ repo }}/modules/services/headroom/check-auto-mode.ts' {{ version }}
+
 # Build the flake `checks` outputs (bun-scripts and grok-build packages).
 [linux]
 check-flake-checks:
