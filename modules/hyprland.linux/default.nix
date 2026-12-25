@@ -233,11 +233,18 @@ in
               })
               cfg.monitors;
 
-            workspace_rule = map
-              (w: {
-                inherit (w) workspace monitor;
-              })
-              cfg.workspaces;
+            workspace_rule =
+              (map
+                (w: {
+                  inherit (w) workspace monitor;
+                })
+                cfg.workspaces)
+              ++ [
+                {
+                  workspace = "special:special";
+                  gaps_out = 48;
+                }
+              ];
 
             window_rule = cfg.window-rules;
 
@@ -291,7 +298,6 @@ in
             config = {
               dwindle = {
                 preserve_split = true;
-                special_scale_factor = 0.95;
               };
 
               master = {
