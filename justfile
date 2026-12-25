@@ -186,8 +186,11 @@ check-grok:
     triage=$(grep -om1 '/nix/store/[^ ]*/bin/vuln-monitor-triage' "$scan")
     for s in grok-require-login '--background-wait-timeout'; do has "$triage" "$s"; done
 
-    drv=$(nix eval --raw "$hm.home.packages" \
-      --apply 'ps: (builtins.head (builtins.filter (p: (p.name or "") == "grok-sandboxed") ps)).drvPath')
+    # Sandboxes are off by default; enable here so the kept code stays checked.
+    drv=$(nix eval --raw '.#nixosConfigurations.mara.extendModules' --apply 'extend:
+      let
+        ps = (extend { modules = [ { my.programs.agents.sandbox.enable = true; } ]; }).config.home-manager.users.dano.home.packages;
+      in (builtins.head (builtins.filter (p: (p.name or "") == "grok-sandboxed") ps)).drvPath')
     sandboxed=$(nix-store --realise "$drv")/bin/grok-sandboxed
     spec=$(grep -om1 '/nix/store/[^"]*-grok-sandboxed-spec.json' "$sandboxed")
     for s in '"$HOME/.grok"' 'GROK_DISABLE_AUTOUPDATER'; do has "$spec" "$s"; done

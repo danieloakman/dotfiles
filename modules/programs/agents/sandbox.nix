@@ -192,7 +192,8 @@ in
       ];
     }
     {
-      my.programs.agents.sandbox.enable = lib.mkDefault agentsCfg.enable;
+      # Off while unused; see https://github.com/danieloakman/dotfiles/issues/262
+      my.programs.agents.sandbox.enable = lib.mkDefault false;
       my.programs.agents.sandbox.agents.claude.enable = lib.mkDefault config.my.programs.claude-code.enable;
       my.programs.agents.sandbox.agents.grok.enable = lib.mkDefault config.my.programs.grok.enable;
     }
