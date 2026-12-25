@@ -108,7 +108,7 @@ in
       type = lib.types.attrsOf (lib.types.submodule mcpServerOpts);
       default = { };
       description = ''
-        MCP server definitions shared across tools (Cursor CLI ~/.cursor/mcp.json,
+        MCP server definitions shared across tools (Cursor ~/.cursor/mcp.json,
         Claude Code, Home Manager programs.mcp, etc.). Each server must set exactly
         one of `command` (stdio) or `url` (HTTP).
       '';

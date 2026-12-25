@@ -1,5 +1,5 @@
 # Periodic vulnix system scan + optional human-signal feed poller.
-# New findings go through cursor-agent triage before notify (when enabled).
+# New findings go through grok triage before notify (when enabled).
 # Notify prefers my.services.telegram-bots.instances.agent notify.
 { config, lib, pkgs, env, ... }:
 let
@@ -21,10 +21,10 @@ let
   ignoredFile = "${userDir}/ignored.json";
   prefilterCacheDir = "${userDir}/prefilter-cache";
 
-  cursorAgentOn = config.my.programs.cursor.agent.enable;
+  grokOn = config.my.programs.grok.enable;
   hasGhToken = builtins.hasAttr "main_gh_token" (config.sops.secrets or { });
 
-  cursorAgentExe = lib.getExe config.my.programs.cursor.agent.apiKeyPackage;
+  grokExe = lib.getExe config.my.programs.grok.package;
   dotfilesDir = triageCfg.repo;
   worktreeDir = triageCfg.worktree;
 
@@ -344,7 +344,7 @@ let
   '';
 
   # Prepare isolated worktree, prefilter by host closure + NVD ranges, run
-  # cursor-agent as env.user, gate Telegram.
+  # grok as env.user, gate Telegram.
   # Args: <kind> <inbox.json> <raw_telegram_body>
   triageScript = pkgs.writeShellApplication {
     name = "vuln-monitor-triage";
@@ -371,7 +371,7 @@ let
       REPO=${lib.escapeShellArg dotfilesDir}
       WORKTREE=${lib.escapeShellArg worktreeDir}
       SKILL_DIR=${lib.escapeShellArg triageSkill}
-      CURSOR_AGENT=${lib.escapeShellArg cursorAgentExe}
+      GROK=${lib.escapeShellArg grokExe}
       TIMEOUT_SEC=${lib.escapeShellArg (toString triageCfg.timeout-sec)}
       PREFILTER_ON=${lib.boolToString triageCfg.prefilter.enable}
       PREFILTER_TIMEOUT=${lib.escapeShellArg (toString triageCfg.prefilter.timeout-sec)}
@@ -516,7 +516,7 @@ let
       # Inbox lives under StateDirectory (root); make it readable to the agent user.
       chmod a+rX "$INBOX" "$(dirname "$INBOX")" 2>/dev/null || true
 
-      # Run agent as the interactive user so apiKeyPackage, gh, and git creds work.
+      # Run agent as the interactive user so grok login, gh, and git creds work.
       set +e
       timeout --signal=KILL "$TIMEOUT_SEC" \
         runuser -u "$RUN_USER" -- \
@@ -525,15 +525,15 @@ let
           VULN_WORKTREE="$WORKTREE" VULN_REPO="$REPO" VULN_BRANCH="$branch" \
           VULN_SKILL="$SKILL_DIR" VULN_NIXPKGS="$PIN_LINE" \
           GH_TOKEN="$gh_token" GH_HOST=github.com \
-        "$CURSOR_AGENT" -p --force --trust --workspace "$WORKTREE" \
-          "Read \$VULN_SKILL/SKILL.md and follow that skill exactly (not a global ~/.claude skill). Inbox: $INBOX. Kind: $KIND. Host: $HOST. Worktree at $WORKTREE is detached on origin/main; create branch \$VULN_BRANCH only for easy_fix PRs. Never modify $REPO." \
+        "$GROK" --trust --always-approve --cwd "$WORKTREE" \
+          -p "Read \$VULN_SKILL/SKILL.md and follow that skill exactly (not a global ~/.claude skill). Inbox: $INBOX. Kind: $KIND. Host: $HOST. Worktree at $WORKTREE is detached on origin/main; create branch \$VULN_BRANCH only for easy_fix PRs. Never modify $REPO." \
         >"$out" 2>"$err"
       agent_rc=$?
       set -e
 
       if [ "$agent_rc" -ne 0 ]; then
         err_head=$(head -c 800 "$err" || true)
-        log "cursor-agent failed rc=$agent_rc: $err_head"
+        log "grok failed rc=$agent_rc: $err_head"
         publish "⚠️ vuln-monitor ($HOST): triage failed (rc=$agent_rc); $item_count raw item(s)"$'\n\n'"$RAW_BODY" "$(raw_items)"
         exit 0
       fi
@@ -1012,14 +1012,14 @@ in
 
     triage = {
       enable = lib.mkEnableOption ''
-        Run cursor-agent on new findings before Telegram. Suppresses not_affected
+        Run grok on new findings before Telegram. Suppresses not_affected
         alerts; opens a PR for easy_fix; otherwise sends a needs_review verdict.
       '';
 
       timeout-sec = lib.mkOption {
         type = lib.types.ints.positive;
         default = 600;
-        description = "Hard kill timeout (seconds) for the cursor-agent triage process.";
+        description = "Hard kill timeout (seconds) for the grok triage process.";
       };
 
       prefilter = {
@@ -1266,12 +1266,8 @@ in
     (lib.mkIf triageCfg.enable {
       assertions = [
         {
-          assertion = cursorAgentOn;
-          message = "my.services.vuln-monitor.triage.enable requires my.programs.cursor.agent.enable.";
-        }
-        {
-          assertion = config.my.programs.cursor.agent.hasApiKey;
-          message = "my.services.vuln-monitor.triage.enable requires cursor_api_key (apiKeyPackage).";
+          assertion = grokOn;
+          message = "my.services.vuln-monitor.triage.enable requires my.programs.grok.enable.";
         }
       ];
 

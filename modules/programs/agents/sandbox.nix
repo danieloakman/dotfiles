@@ -13,14 +13,6 @@ let
 
   sbx = inputs.agent-sandbox.lib.${pkgs.stdenv.hostPlatform.system};
 
-  cursorAgentPkg = config.my.programs.cursor.agent.apiKeyPackage;
-
-  cursorApiKeyPath =
-    if env.platform == "linux" && builtins.hasAttr "cursor_api_key" (config.sops.secrets or { }) then
-      config.sops.secrets.cursor_api_key.path
-    else
-      null;
-
   githubDomains = {
     "github.com" = [
       "GET"
@@ -53,11 +45,9 @@ let
     "claude.com" = "*";
   };
 
-  cursorDomains = {
-    "cursor.com" = "*";
-    "cursor.sh" = "*";
-    "api2.cursor.sh" = "*";
-    "api3.cursor.sh" = "*";
+  grokDomains = {
+    "x.ai" = "*";
+    "grok.com" = "*";
   };
 
   # HM installs ~/.claude/skills/* as symlinks into the nix store. agent-sandbox
@@ -76,13 +66,11 @@ let
     ];
 
   # agent-sandbox masks $HOME; bind HM-managed git identity read-only at runtime.
-  sharedRoFiles =
-    [
-      "$HOME/.gitconfig"
-      "$HOME/.gitconfig-fsai"
-      "$HOME/.config/git/allowed_signers"
-    ]
-    ++ lib.optional (cursorApiKeyPath != null) cursorApiKeyPath;
+  sharedRoFiles = [
+    "$HOME/.gitconfig"
+    "$HOME/.gitconfig-fsai"
+    "$HOME/.config/git/allowed_signers"
+  ];
 
   mkAgentSandbox =
     { pkg
@@ -127,21 +115,17 @@ let
       allowedDomains = claudeDomains;
     };
 
-  cursorSandboxed =
+  grokSandboxed =
     mkAgentSandbox {
-      pkg = cursorAgentPkg;
-      binName = "cursor-agent";
-      outName = "cursor-agent-sandboxed";
-      rwDirs = [
-        "$HOME/.cursor"
-        "$HOME/.config/cursor"
-      ]
-      ++ cfg.extra-rw-dirs;
+      pkg = config.my.programs.grok.package;
+      binName = "grok";
+      outName = "grok-sandboxed";
+      rwDirs = [ "$HOME/.grok" ] ++ cfg.extra-rw-dirs;
       roDirs = agentSkillRoDirs;
       env = {
-        CURSOR_API_KEY = "$CURSOR_API_KEY";
+        GROK_DISABLE_AUTOUPDATER = "1";
       };
-      allowedDomains = cursorDomains;
+      allowedDomains = grokDomains;
     };
 in
 {
@@ -159,8 +143,8 @@ in
       claude = {
         enable = lib.mkEnableOption "Install a sandboxed `claude-sandboxed` binary.";
       };
-      cursor = {
-        enable = lib.mkEnableOption "Install a sandboxed `cursor-agent-sandboxed` binary.";
+      grok = {
+        enable = lib.mkEnableOption "Install a sandboxed `grok-sandboxed` binary.";
       };
     };
 
@@ -202,27 +186,20 @@ in
           message = "my.programs.agents.sandbox.enable requires my.programs.agents.enable.";
         }
         {
-          assertion = !cfg.agents.cursor.enable || config.my.programs.cursor.agent.enable;
-          message = "my.programs.agents.sandbox.agents.cursor.enable requires my.programs.cursor.agent.enable.";
-        }
-        {
-          assertion = !cfg.agents.cursor.enable || config.my.programs.cursor.agent.hasApiKey;
-          message = "my.programs.agents.sandbox.agents.cursor.enable requires cursor_api_key / pass (apiKeyPackage).";
+          assertion = !cfg.agents.grok.enable || config.my.programs.grok.enable;
+          message = "my.programs.agents.sandbox.agents.grok.enable requires my.programs.grok.enable.";
         }
       ];
     }
     {
       my.programs.agents.sandbox.enable = lib.mkDefault agentsCfg.enable;
       my.programs.agents.sandbox.agents.claude.enable = lib.mkDefault config.my.programs.claude-code.enable;
-      my.programs.agents.sandbox.agents.cursor.enable = lib.mkDefault (
-        config.my.programs.opencode.enable or false
-        && lib.attrByPath [ "my" "programs" "opencode" "providers" "cursor" "enable" ] false config
-      );
+      my.programs.agents.sandbox.agents.grok.enable = lib.mkDefault config.my.programs.grok.enable;
     }
     (lib.mkIf (agentsCfg.enable && cfg.enable) {
       home-manager.users.${env.user} = {
         home.packages = lib.optional cfg.agents.claude.enable claudeSandboxed
-          ++ lib.optional cfg.agents.cursor.enable cursorSandboxed;
+          ++ lib.optional cfg.agents.grok.enable grokSandboxed;
       };
     })
   ];

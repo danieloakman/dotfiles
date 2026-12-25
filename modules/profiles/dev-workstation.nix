@@ -16,6 +16,7 @@ in
           claude-code.enable = lib.mkDefault true;
           pi.enable = lib.mkDefault true;
           cursor.enable = lib.mkDefault true;
+          grok.enable = lib.mkDefault true;
           gws.enable = lib.mkDefault true;
           goplaces.enable = lib.mkDefault true;
           playwright-cli.enable = lib.mkDefault true;

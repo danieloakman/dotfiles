@@ -695,7 +695,7 @@ bf_parse_calendar() {
     '{kind:"calendar",summary:$summary,start:$start,end:$end}'
 }
 
-# cursor-agent → action JSON or clarify text on stdout with types via prefix.
+# grok → action JSON or clarify text on stdout with types via prefix.
 # Prints: ACTION:<json> or CLARIFY:<text>
 bf_interpret() {
   local forced_command="${1:-}" # expense|task|calendar|empty
@@ -741,8 +741,13 @@ none needs reply, a short question asking for the missing detail. "
   fi
   prompt+="Message: ${text}"
 
-  raw="$("${CURSOR_AGENT}" -p --mode ask --trust --workspace "$workspace" --output-format text "$prompt")" \
-    || bf_die "cursor-agent failed"
+  # Guest input: no tools, and no --trust so workspace hooks/MCP stay unloaded.
+  raw="$("${BF_AGENT}" --permission-mode default \
+    --deny Bash --deny Edit --deny Read --deny Grep \
+    --deny WebFetch --deny WebSearch --deny MCPTool \
+    --disable-web-search --no-subagents --no-memory \
+    --cwd "$workspace" --output-format plain -p "$prompt")" \
+    || bf_die "grok failed"
 
   json="$(printf '%s' "$raw" | python3 -c '
 import sys
@@ -752,7 +757,7 @@ e = raw.rfind("}")
 if s < 0 or e < s:
     raise SystemExit(1)
 print(raw[s : e + 1])
-')" || bf_die "cursor output contained no JSON"
+')" || bf_die "grok output contained no JSON"
 
   local action
   action="$(printf '%s' "$json" | jq -r '.action')"

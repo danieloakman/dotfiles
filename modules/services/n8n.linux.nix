@@ -46,13 +46,6 @@ in
       nodejs_24
       python3
       coreutils
-
-      # Wrap the cursor-agent command with our cursor api key.
-      # Didn't end up working as the Execute Command node would just hang when cursor-agent was used.
-      # (writeShellScriptBin "cursor-agent" ''
-      #   CURSOR_API_KEY="$(cat ${config.sops.secrets.cursor_api_key.path})"
-      #   ${lib.getExe pkgs.cursor-cli} --api-key "$CURSOR_API_KEY" --workspace ${userDir} "$@"
-      # '')
     ];
 
     # Install npm packages for n8n Code nodes (allowed via NODE_FUNCTION_ALLOW_EXTERNAL):

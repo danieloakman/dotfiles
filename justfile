@@ -44,10 +44,10 @@ check-ts:
       bun test --path-ignore-patterns "**/ai.test.ts"
     '
 
-# Build the flake `checks` outputs (bun-scripts package, opencode-cursor-proxy).
+# Build the flake `checks` outputs (bun-scripts and grok-build packages).
 [linux]
 check-flake-checks:
-    nix build --no-link .#checks.x86_64-linux.bun-scripts .#checks.x86_64-linux.opencode-cursor-proxy
+    nix build --no-link .#checks.x86_64-linux.bun-scripts .#checks.x86_64-linux.grok-build
 
 edit-secrets:
     nix shell 'nixpkgs#sops' -c sops '{{ repo }}/secrets/secrets.yaml'

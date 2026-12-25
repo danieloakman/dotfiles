@@ -1,4 +1,4 @@
-# OpenCode TUI/web agent: local llama/mlx providers + Cursor via patched cursor-proxy plugin.
+# OpenCode TUI/web agent: Claude plus local llama/mlx providers.
 { config
 , lib
 , pkgs
@@ -104,15 +104,6 @@ let
     else if builtins.length ids == 1 then lib.head ids
     else null;
 
-  cursorAgentPackage = config.my.programs.cursor.agent.apiKeyPackage;
-
-  # Both plugin files must live in the same store path; separate home.file entries
-  # break __dirname (each file gets its own /nix/store/...-hm_* path).
-  cursorProxyPlugin = pkgs.callPackage ./cursor-proxy/_package.nix { };
-
-  cursorProxyPluginDir = "${env.home}/.config/opencode/plugins/cursor-proxy-local";
-  cursorProxyScript = "${cursorProxyPlugin}/cursor-proxy.cjs";
-
   mlxDiscoverModels = cfg.providers.mlx.discover-models;
   mlxModelsDiscoveryPluginDir =
     "${env.home}/.config/opencode/plugins/mlx-models-discovery";
@@ -132,28 +123,17 @@ let
       pkgs.coreutils
       pkgs.nodejs_26
     ]
-    ++ lib.optionals cfg.providers.cursor.enable [
-      cursorAgentPackage
-    ]
     ++ lib.optionals cfg.providers.claude.enable [
       pkgs.claude-code
     ]
   );
 
-  webServiceEnv =
-    lib.optionals cfg.providers.cursor.enable [
-      "CURSOR_AGENT_BIN=${lib.getExe cursorAgentPackage}"
-      "NODE_BIN=${lib.getExe pkgs.nodejs_26}"
-      "CURSOR_PROXY_SCRIPT=${cursorProxyScript}"
-      "CURSOR_PROXY_QUIET=true"
-    ]
-    ++ lib.optionals (cfg.providers.cursor.enable || cfg.providers.claude.enable) [
-      "PATH=${webServiceBinPath}:/run/current-system/sw/bin"
-    ];
+  webServiceEnv = lib.optionals cfg.providers.claude.enable [
+    "PATH=${webServiceBinPath}:/run/current-system/sw/bin"
+  ];
 
   opencodePlugins =
     lib.optionals cfg.providers.claude.enable [ "opencode-claude-auth@latest" ]
-    ++ lib.optionals cfg.providers.cursor.enable [ "${cursorProxyPluginDir}/cursor-proxy-plugin.mjs" ]
     ++ lib.optionals (cfg.providers.mlx.enable && mlxLmCfg.enable && mlxDiscoverModels) [
       "${mlxModelsDiscoveryPluginDir}/mlx-models-discovery.mjs"
     ];
@@ -162,16 +142,11 @@ let
     (lib.mkIf (opencodePlugins != [ ]) {
       plugin = opencodePlugins;
     })
-    (lib.mkIf cfg.providers.cursor.enable {
-      model = "cursor-acp/${cfg.providers.cursor.default-model}";
-      small_model = "cursor-acp/${cfg.providers.cursor.default-model}";
-    })
     (lib.mkIf
       (
         cfg.providers.mlx.enable
         && mlxLmCfg.enable
         && mlxDefaultModelId != null
-        && !cfg.providers.cursor.enable
       )
       {
         model = "mlx/${mlxDefaultModelId}";
@@ -216,30 +191,14 @@ let
 in
 {
   options.my.programs.opencode = {
-    enable = lib.mkEnableOption "Enable OpenCode (TUI, web, Cursor/llama/mlx providers)";
+    enable = lib.mkEnableOption "Enable OpenCode (TUI, web, Claude/llama/mlx providers)";
 
     providers = {
-      cursor = {
-        enable = lib.mkEnableOption ''
-          Use Cursor models in OpenCode via a patched local cursor-proxy plugin
-          and `my.programs.cursor.agent.apiKeyPackage` (CURSOR_API_KEY injection).
-        '';
-        default-model = lib.mkOption {
-          type = lib.types.str;
-          default = "auto";
-          description = ''
-            Default Cursor model id (without the cursor-acp/ prefix).
-            `auto` matches Cursor's usual cost-efficient routing.
-          '';
-        };
-      };
-
       claude.enable = lib.mkEnableOption ''
         Load `opencode-claude-auth` so Anthropic models use your Claude Code
         subscription OAuth credentials (`~/.claude/.credentials.json` on Linux).
         Run `claude login` once per host. Do not set `ANTHROPIC_API_KEY` if you
-        want subscription billing. Switch models in OpenCode to use Anthropic;
-        default model stays on Cursor when the cursor provider is enabled.
+        want subscription billing. Switch models in OpenCode to use Anthropic.
       '';
 
       llama-cpp.enable = lib.mkEnableOption ''
@@ -304,14 +263,6 @@ in
           message = "my.programs.opencode.providers.llama-cpp.enable requires at least one model in my.services.llama-cpp.models.";
         }
         {
-          assertion = !cfg.providers.cursor.enable || config.my.programs.cursor.agent.enable;
-          message = "my.programs.opencode.providers.cursor.enable requires my.programs.cursor.agent.enable.";
-        }
-        {
-          assertion = !cfg.providers.cursor.enable || config.my.programs.cursor.agent.hasApiKey;
-          message = "my.programs.opencode.providers.cursor.enable requires cursor_api_key / pass (apiKeyPackage).";
-        }
-        {
           assertion =
             !cfg.providers.llama-cpp.enable
             || builtins.all (model: model ? context-size && model.context-size > 0) (
@@ -342,12 +293,6 @@ in
     }
     (lib.mkIf cfg.enable {
       home-manager.users.${env.user} = {
-        # npm-fetched @types/node — skip on hosts that block registry.npmjs.org
-        # (e.g. Boethiah) unless the Cursor provider is actually enabled.
-        home.file.".config/opencode/plugins/cursor-proxy-local" = lib.mkIf cfg.providers.cursor.enable {
-          source = cursorProxyPlugin;
-        };
-
         home.file.".config/opencode/plugins/mlx-models-discovery" = lib.mkIf
           (
             cfg.providers.mlx.enable && mlxLmCfg.enable && mlxDiscoverModels
@@ -355,13 +300,6 @@ in
           {
             source = ./mlx-models-discovery;
           };
-
-        home.sessionVariables = lib.mkIf cfg.providers.cursor.enable {
-          CURSOR_AGENT_BIN = "${lib.getExe cursorAgentPackage}";
-          # CURSOR_PROXY_QUIET = "true";
-          NODE_BIN = "${lib.getExe pkgs.nodejs_26}";
-          CURSOR_PROXY_SCRIPT = cursorProxyScript;
-        };
 
         programs.opencode = {
           enable = true;
@@ -373,16 +311,9 @@ in
           };
         };
 
-        # HM does not set Cursor proxy env on the web unit; extend its service.
+        # HM does not set PATH on the web unit; extend its service.
         systemd.user.services.opencode-web = lib.mkIf (cfg.web.enable && env.platform == "linux") {
           Service.Environment = webServiceEnv;
-        };
-
-        launchd.agents.opencode-web = lib.mkIf (cfg.web.enable && env.platform == "darwin") {
-          config.EnvironmentVariables = lib.mkIf cfg.providers.cursor.enable {
-            CURSOR_AGENT_BIN = lib.getExe cursorAgentPackage;
-            CURSOR_PROXY_QUIET = "true";
-          };
         };
       };
     })
@@ -393,7 +324,7 @@ in
         endpoints."tcp:443" = "http://127.0.0.1:${toString cfg.web.port}";
       };
       my.services.homepage.services."OpenCode" = {
-        description = "AI agent web UI (Cursor, skills, local models)";
+        description = "AI agent web UI (skills, local models)";
         href = "https://opencode.dinosaur-crocodile.ts.net";
         group = "AI";
         icon = "mdi-code-braces";
