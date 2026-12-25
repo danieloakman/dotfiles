@@ -16,7 +16,6 @@ in
           claude-code.enable = lib.mkDefault true;
           pi.enable = lib.mkDefault true;
           cursor.enable = lib.mkDefault true;
-          grok.enable = lib.mkDefault true;
           gws.enable = lib.mkDefault true;
           goplaces.enable = lib.mkDefault true;
           playwright-cli.enable = lib.mkDefault true;
@@ -37,6 +36,8 @@ in
         linux = {
           my = {
             programs = {
+              # nix-darwin is skipped for Grok Build for now (AGENTS.md).
+              grok.enable = lib.mkDefault true;
               # Chromecast CLI; casting is LAN-local (Mara / Akatosh / Azura).
               catt.enable = lib.mkDefault true;
               rtk.enable = lib.mkDefault true;

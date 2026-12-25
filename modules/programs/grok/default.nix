@@ -27,6 +27,14 @@ in
       defaultText = lib.literalExpression "pkgs.callPackage ./_package.nix { }";
       description = "Grok Build package.";
     };
+
+    requireLogin = lib.mkOption {
+      type = lib.types.package;
+      readOnly = true;
+      default = pkgs.writeShellScript "grok-require-login" (builtins.readFile ./_require-login.sh);
+      defaultText = lib.literalMD "script built from `_require-login.sh`";
+      description = "Exits 1 with a `grok login` hint when headless grok has no credentials.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -35,8 +43,8 @@ in
       {
         home.packages = [ cfg.package cursorAgentAlias ];
 
-        # Win over a self-installed `grok` / `agent` in ~/.local/bin.
-        home.sessionPath = lib.mkBefore [ "${cfg.package}/bin" ];
+        # Win over a self-installed `grok` / `agent` / `cursor-agent` in ~/.local/bin.
+        home.sessionPath = lib.mkBefore [ "${cfg.package}/bin" "${cursorAgentAlias}/bin" ];
 
         # grok-sandboxed refuses to start without it (before first `grok login`).
         home.activation.ensureGrokHome = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

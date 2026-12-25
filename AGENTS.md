@@ -28,6 +28,7 @@ CI evaluates every host and calls `just` recipes (`just ci` runs the same set lo
 - `just check-fast [host]` = fmt-check + lint + `bash -n`/shellcheck (errors) on tracked `*.sh` + skill description check + eval of one host (default `mara`).
 - Skill descriptions: `just check-skills` (name + description, max 400 chars per tracked `SKILL.md`).
 - Flake-wide / multi-host: `just check`.
+- Grok Build package, sandbox or headless consumers: `just check-grok test-telegram-bots` (offline).
 - bun-scripts changes: `just check-ts` (prettier + `bun test`, skips the live-API `ai.test.ts`).
 - Full CI parity: `just ci`.
 
@@ -73,6 +74,11 @@ Declare skills via `my.programs.agents.skill-dirs` / `skills` / `store` / `skill
 If activation fails with `Read-only file system` while moving/linking under `~/.claude/skills/<name>`, that path is almost certainly a **whole-dir** store symlink left from an older install. Remove it (`rm` the directory symlink — not files inside the store), then re-switch.
 
 ## Gotchas
+
+### Grok Build (`grok`, `cursor-agent`)
+
+- nix-darwin is skipped for now: `my.programs.grok.enable` is set only in the Linux branch of `dev-workstation`, so boethiah gets no `grok` / `cursor-agent` CLI. The package keeps its darwin hash for later.
+- Switch prerequisite: run `grok login` once per host (no browser: `grok login --device-code`), or set `XAI_API_KEY`. Paperless triage, vuln-monitor triage and the BrownFam free-form fallback say so and do not run grok without it.
 
 ### Nixpkgs pin / Rust system-lib carries
 
