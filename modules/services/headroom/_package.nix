@@ -10,8 +10,9 @@
 }:
 let
   # PyPI CLI version; independent of the Docker image tag in headroom.linux.nix.
+  # Below 0.40 drops auto mode verdicts (check: `just check-headroom-auto-mode`).
   # 0.32.1 crashed on `mcp serve` (MCP SDK: Server has no list_tools).
-  version = "0.39.1";
+  version = "0.46.0";
   extras = "proxy,code,mcp";
   # uvx wheels (onnxruntime) are not Nix-patched; Kompress needs libstdc++ at
   # import time. Without this, `is_kompress_available()` is false, large

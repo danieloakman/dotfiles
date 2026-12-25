@@ -51,6 +51,10 @@ A PR must show the following before review starts. Task specs' "Done means" shou
 
 Not a PR-review item (reviewers mark n/a, post-merge). See [After a NixOS rebuild](#after-a-nixos-rebuild).
 
+### Headroom version
+
+After changing the version in `modules/services/headroom/_package.nix` or the unit env in `headroom.linux.nix`, run `just check-headroom-auto-mode` (not in CI: downloads the PyPI package).
+
 ## After a NixOS rebuild
 
 When a change affects systemd units, ports, env vars, `home.file` / agent skills, or service wiring, treat the work as incomplete until it has been verified **after** `just switch` (or equivalent `nh os switch`) on the target host.
