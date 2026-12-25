@@ -4,25 +4,17 @@
 # Tailnet access is the desktop server's own port on each machine
 # (http://<magicdns>:3773), not a Tailscale Service name. A shared svc: name
 # can only point at one host, and the phone should add each computer itself.
-{ env, config, lib, pkgs, ... }:
+{ env, inputs, config, lib, pkgs, ... }:
 let
   cfg = config.my.programs.t3code;
   # Desktop scans upward from this port. The firewall hole matches the first
   # choice; a busy 3773 makes the app move and this rule miss it.
   tailnetPort = 3773;
   desktopSettings = "${env.home}/.t3/userdata/desktop-settings.json";
-  # cargoSetupHook now forces system libs (aws-lc, oniguruma, sqlite, zstd).
-  # Missing any of them fails the codex build (nixpkgs#585124). Fixed on
-  # nixpkgs master; not yet in this flake's weekly pin (f4a03c0).
-  codex = pkgs.codex.overrideAttrs (old: {
-    buildInputs = (old.buildInputs or [ ]) ++ [
-      pkgs.aws-lc
-      pkgs.oniguruma
-      pkgs.sqlite
-      pkgs.zstd
-    ];
-  });
-  t3code = pkgs.t3code.override { inherit codex; };
+  # The weekly nixpkgs pin lags upstream (0.1.8), so take t3code from the
+  # `nixpkgs-unstable` tack pin (bump: `tack update nixpkgs-unstable`).
+  # TODO: use pkgs.t3code once the weekly pin ships 0.1.17 or newer.
+  t3code = inputs.nixpkgs-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.t3code;
   # lib.hm exists only inside the Home Manager module, not NixOS lib.
   networkAccessActivation = ''
     settings=${lib.escapeShellArg desktopSettings}

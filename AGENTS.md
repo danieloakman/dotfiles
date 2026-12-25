@@ -76,7 +76,7 @@ If activation fails with `Read-only file system` while moving/linking under `~/.
 
 ### Nixpkgs pin / Rust system-lib carries
 
-After a nixpkgs bump, if a Rust package fails with `AWS_LC_SYS_USE_SYSTEM`, missing `libzstd` / oniguruma / sqlite via pkg-config, or similar — treat it as a **system-lib carry**. `cargoSetupHook` forces those system libs; the first panic is rarely the full set. Look up the nixpkgs issue/PR (or master `package.nix`) for the complete `buildInputs` list before rebuilding. Local exemplars: `modules/programs/t3code.nix`, `modules/programs/localsend.nix`.
+After a nixpkgs bump, if a Rust package fails with `AWS_LC_SYS_USE_SYSTEM`, missing `libzstd` / oniguruma / sqlite via pkg-config, or similar — treat it as a **system-lib carry**. `cargoSetupHook` forces those system libs; the first panic is rarely the full set. Look up the nixpkgs issue/PR (or master `package.nix`) for the complete `buildInputs` list before rebuilding. Local exemplar: `modules/programs/localsend.nix`.
 
 ### Claude Code version
 
