@@ -41,8 +41,9 @@ in
     serve.enable = lib.mkEnableOption ''
       headless `t3 serve` as a Linux systemd user service on TCP
       ${toString tailnetPort} (loopback only without `tailnet.enable`).
-      Pair with `t3 pair`. Leaves the desktop app loopback-only, since both
-      would share ~/.t3 and the port
+      Pair with `t3 pair`. Activation then stops setting the desktop app to
+      network-accessible, since both would share ~/.t3 and the port; it does
+      not reset a value set earlier.
     '';
 
     tailnet.enable = lib.mkOption {
@@ -50,7 +51,8 @@ in
       default = true;
       description = ''
         Bind the desktop server on all interfaces and open TCP ${toString tailnetPort}
-        on tailscale0 only. LAN and public interfaces stay closed.
+        on tailscale0 only. Every other interface but loopback is dropped,
+        including trusted ones.
         Reach a machine at http://<its MagicDNS name>:${toString tailnetPort}
         while the T3 Code app is running. Restart the app after this changes;
         it reads ~/.t3/userdata/desktop-settings.json on startup.
@@ -123,6 +125,12 @@ in
       linux = {
         # Explicit on tailscale0 so this survives a change to trustedInterfaces.
         networking.firewall.interfaces."tailscale0".allowedTCPPorts = [ tailnetPort ];
+        # trustedInterfaces (e.g. ve-qbittorrent) skip the port lists, so drop
+        # ahead of them. Inserted at the top: the lo accept ends up first.
+        networking.firewall.extraCommands = ''
+          ip46tables -I nixos-fw 1 ! -i tailscale0 -p tcp --dport ${toString tailnetPort} -j DROP
+          ip46tables -I nixos-fw 1 -i lo -p tcp --dport ${toString tailnetPort} -j nixos-fw-accept
+        '';
       };
     }))
   ]);

@@ -81,3 +81,5 @@ After a nixpkgs bump, if a Rust package fails with `AWS_LC_SYS_USE_SYSTEM`, miss
 ### Claude Code version
 
 `modules/programs/claude-code.nix` overlays `claude-code` from the `nixpkgs-unstable` tack pin (only that package; everything else uses the weekly `nixpkgs` pin). Bump manually: `tack update nixpkgs-unstable`, then `just check-host mara`. Drop the overlay once the weekly pin catches up.
+
+`modules/programs/t3code.nix` also takes `t3code` from that pin (through `legacyPackages`, no overlay), so the same bump moves it. After a bump, `just check-host mara`.
