@@ -742,9 +742,7 @@ none needs reply, a short question asking for the missing detail. "
   prompt+="Message: ${text}"
 
   # Guest input: no tools, and no --trust so workspace hooks/MCP stay unloaded.
-  raw="$("${BF_AGENT}" --permission-mode default \
-    --deny Bash --deny Edit --deny Read --deny Grep \
-    --deny WebFetch --deny WebSearch --deny MCPTool \
+  raw="$("${BF_AGENT}" --permission-mode default --deny '*' \
     --disable-web-search --no-subagents --no-memory \
     --cwd "$workspace" --output-format plain -p "$prompt")" \
     || bf_die "grok failed"
