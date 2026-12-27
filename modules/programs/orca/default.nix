@@ -14,7 +14,7 @@ let
   inherit (cfg) serve;
 
   # Keep in sync with `_package.nix` / `_server.nix` defaults and skills source rev.
-  version = "1.4.281";
+  version = "1.4.323";
 
   orcaSkillNames = [
     "orca-cli"
@@ -67,7 +67,7 @@ let
     repo = "orca";
     rev = "v${version}";
     sparseCheckout = [ "skills" ];
-    hash = "sha256-zOy7+2PrXQe/IqmX6mBwq/np7fd69grjhNZAnXnNp94=";
+    hash = "sha256-KU00FNWWytHTAeBluJdEFCjVBdBsQLhQK2beW57JRpc=";
   };
 
   # Always-on skill descriptions cost tokens every turn. Keep fetching upstream
