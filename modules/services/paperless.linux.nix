@@ -79,7 +79,7 @@ let
       auth_hdr=( -H "Authorization: Token ''${TOKEN}" -H "Accept: application/json" )
 
       # name= is not exact; use name__iexact and still require an exact name match.
-      tag_json="$(curl -sf --get "''${auth_hdr[@]}" \
+      tag_json="$(curl -sSf --get "''${auth_hdr[@]}" \
         --data-urlencode "name__iexact=''${TAG_NAME}" \
         "''${PAPERLESS_URL}/api/tags/")"
       tag_id="$(echo "$tag_json" | jq -r --arg n "$TAG_NAME" \
@@ -89,7 +89,7 @@ let
         exit 0
       fi
 
-      count="$(curl -sf "''${auth_hdr[@]}" \
+      count="$(curl -sSf "''${auth_hdr[@]}" \
         "''${PAPERLESS_URL}/api/documents/?tags__id=''${tag_id}&page_size=1" | jq -r '.count')"
 
       if [[ -z "$count" || "$count" == "null" ]]; then
@@ -106,7 +106,7 @@ let
       if (( count >= THRESHOLD )); then
         reason="count=''${count} >= ''${THRESHOLD}"
       else
-        oldest_json="$(curl -sf "''${auth_hdr[@]}" \
+        oldest_json="$(curl -sSf "''${auth_hdr[@]}" \
           "''${PAPERLESS_URL}/api/documents/?tags__id=''${tag_id}&ordering=added&page_size=1")"
         oldest_added="$(echo "$oldest_json" | jq -r '.results[0].added // empty')"
         if [[ -z "$oldest_added" ]]; then
@@ -213,6 +213,9 @@ in
         address = hostname;
         inherit (cfg) domain;
         configureTika = true;
+        # PAPERLESS_URL limits ALLOWED_HOSTS to the domain and localhost, so
+        # local clients (triage, homepage, skills) got HTTP 400.
+        settings.PAPERLESS_ALLOWED_HOSTS = hostname;
         # FlakeHub nixpkgs-weekly (d5cc683) predates nixpkgs#587638; torch 2.15
         # fails pythonRuntimeDepsCheck until the weekly pin catches up.
         # Also skip a flaky consumer watch test (3901 passed / 1 failed locally).
