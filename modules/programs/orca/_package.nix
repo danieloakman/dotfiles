@@ -41,7 +41,7 @@
 , libxrandr
 , libxcb
 , wayland
-, version ? "1.4.281"
+, version ? "1.4.323"
 ,
 }:
 let
@@ -52,11 +52,11 @@ let
       {
         x86_64-linux = {
           url = "https://github.com/stablyai/orca/releases/download/v${version}/orca-linux.AppImage";
-          hash = "sha256-TPdIy1s2Ch9TKEWtiPz1SpkEUnSumU/E2RS3Opi52JM=";
+          hash = "sha256-KtA/sBN5IM0cGC16NwNYCee4sSwT/0K11nLy850/lWM=";
         };
         aarch64-linux = {
           url = "https://github.com/stablyai/orca/releases/download/v${version}/orca-linux-arm64.AppImage";
-          hash = "sha256-MPblEfc3P7xhi67xNlZVrYcfmthBovaoggCqONDEjG4=";
+          hash = "sha256-LQkd1i2A444QpELR/sF+FRrRehKgLInOiE7+pkZuMUk=";
         };
       }.${stdenv.hostPlatform.system}
         or (throw "orca-ide: unsupported system ${stdenv.hostPlatform.system}");

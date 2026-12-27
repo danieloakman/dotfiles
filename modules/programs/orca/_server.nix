@@ -10,7 +10,7 @@
 { lib
 , stdenv
 , fetchurl
-, version ? "1.4.281"
+, version ? "1.4.323"
 ,
 }:
 let
@@ -21,11 +21,11 @@ let
       {
         x86_64-linux = {
           url = "https://github.com/stablyai/orca/releases/download/v${version}/orca-server-linux-x64.tar.gz";
-          hash = "sha256-UHbkbVXUIh5V0rPuwwe+N8H1WmRbZTW7Sy/vN4p1liA=";
+          hash = "sha256-rTLXtX6QBMnPG3vlve4YsRA8orw5ejZ+RzV4bqihfp8=";
         };
         aarch64-linux = {
           url = "https://github.com/stablyai/orca/releases/download/v${version}/orca-server-linux-arm64.tar.gz";
-          hash = "sha256-re5cgumMPEK3I3iujLOsxVoHbDmCIS980xyaquoQPUo=";
+          hash = "sha256-TpDx3NiNERvSAPX9g819xeI565drZ3UO9gSYjA1kfnE=";
         };
       }.${stdenv.hostPlatform.system}
         or (throw "orca-server: unsupported system ${stdenv.hostPlatform.system}");
