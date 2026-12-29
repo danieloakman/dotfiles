@@ -1,4 +1,31 @@
-{ pkgs, env, lib, config, ... }: {
+{ pkgs, env, lib, config, ... }:
+let
+  # nixpkgs' hyprgrass fails to build against its wf-touch, so pin both to what
+  # upstream uses. Move `rev` with Hyprland bumps (see upstream hyprpm.toml).
+  wf-touch = pkgs.wf-touch.overrideAttrs {
+    src = pkgs.fetchFromGitHub {
+      owner = "WayfireWM";
+      repo = "wf-touch";
+      rev = "8974eb0f6a65464b63dd03b842795cb441fb6403";
+      hash = "sha256-MjsYeKWL16vMKETtKM5xWXszlYUOEk3ghwYI85Lv4SE=";
+    };
+  };
+  hyprgrass = (pkgs.hyprlandPlugins.hyprgrass.override { inherit wf-touch; }).overrideAttrs {
+    version = "0.8.2-hyprland-0.57.2";
+    src = pkgs.fetchFromGitHub {
+      owner = "horriblename";
+      repo = "hyprgrass";
+      rev = "50e166017adc294c0c780c123022deebe99a4b05"; # Hyprland 0.57.2
+      hash = "sha256-RcoDB1XNsGengdoZ3KCsbVGzex6oE7t9ZKkSao/1ctU=";
+    };
+  };
+
+  # A real command: Hyprland's exec cannot see shell aliases.
+  toggle = pkgs.writeShellScriptBin "onscreen-keyboard-toggle" ''
+    exec ${lib.getExe' pkgs.procps "pkill"} -RTMIN -x wvkbd-mobintl
+  '';
+in
+{
   options.my.desktop.hyprland.onscreen-keyboard.enable = lib.mkEnableOption "Enable the wvkbd-mobintl Wayland on-screen keyboard";
 
   config = lib.mkIf config.my.desktop.hyprland.onscreen-keyboard.enable {
@@ -9,8 +36,9 @@
       }
     ];
 
-    environment.systemPackages = with pkgs; [
-      wvkbd # Wayland on-screen keyboard
+    environment.systemPackages = [
+      pkgs.wvkbd # Wayland on-screen keyboard
+      toggle
     ];
 
     home-manager.users.${env.user} = { lib, ... }:
@@ -18,17 +46,8 @@
         hl = import ./_lua-lib.nix { inherit lib; };
       in
       {
-        programs.zsh.shellAliases = {
-          onscreen-keyboard-toggle = "kill -34 $(ps -C wvkbd-mobintl)";
-        };
-
         wayland.windowManager.hyprland = {
-          plugins = [
-            # Enable Hyprgrass for binding keys to the on-screen keyboard
-            # inputs.hyprgrass.packages.${pkgs.system}.default
-            # optional integration with pulse-audio, see examples/hyprgrass-pulse/README.md
-            # inputs.hyprgrass.packages.${pkgs.system}.hyprgrass-pulse
-          ];
+          plugins = [ hyprgrass ];
 
           settings = {
             on = [
@@ -39,6 +58,17 @@
               (hl.bind (hl.keyShift "S") (hl.exec "onscreen-keyboard-toggle"))
             ];
           };
+
+          # Swipe up from the bottom edge. Guarded: the plugin's functions only
+          # exist once it has loaded, after which it reloads the config.
+          extraConfig = ''
+            if hl.plugin.hyprgrass then
+              hl.plugin.hyprgrass.bind({
+                pattern = { kind = "edge", origin = "down", direction = "up" },
+                action = hl.dsp.exec_cmd("onscreen-keyboard-toggle"),
+              })
+            end
+          '';
         };
       };
   };
