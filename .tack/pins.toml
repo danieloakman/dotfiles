@@ -83,7 +83,7 @@ follows = { systems = "systems" }
 url = "github:nixos/nixpkgs/5fd8536a9a5932d4ae8de52b7dc08d92041237fc"
 
 [inputs.ags-desktop-shell]
-url = "github:danieloakman/ags-desktop-shell"
+url = "github:danieloakman/ags-desktop-shell?rev=1dbea867f8fdd845f12b7f9eb8cb2696fb1a168d"
 follows = { nixpkgs = "nixpkgs" }
 
 [inputs.pia]

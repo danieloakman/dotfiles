@@ -1,7 +1,7 @@
 {
   "$declared": {
     "agent-sandbox": "github:archie-judd/agent-sandbox.nix",
-    "ags-desktop-shell": "github:danieloakman/ags-desktop-shell",
+    "ags-desktop-shell": "github:danieloakman/ags-desktop-shell?rev=1dbea867f8fdd845f12b7f9eb8cb2696fb1a168d",
     "android-nixpkgs": "github:tadfisher/android-nixpkgs",
     "bun2nix": "github:nix-community/bun2nix",
     "copyparty": "github:9001/copyparty",
@@ -41,9 +41,10 @@
     "type": "github",
     "owner": "danieloakman",
     "repo": "ags-desktop-shell",
-    "rev": "f99d9a6b86f1a01e314c5e95d32540f69d8ecc1e",
-    "narHash": "sha256-jYTDiMlWiS+JKZrJki/7qt9XValrCwPpL9sky0VRPHE=",
-    "lastModified": 1795629253
+    "rev": "1dbea867f8fdd845f12b7f9eb8cb2696fb1a168d",
+    "narHash": "sha256-UnplvMyjPXH9PvOK7i6sU41clBoOMaRa9cyHOqDl+4E=",
+    "lastModified": 1798580807,
+    "public": true
   },
   "android-nixpkgs": {
     "type": "github",
