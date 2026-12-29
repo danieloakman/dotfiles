@@ -55,20 +55,31 @@ let
     };
   };
 
+  # Inserted before the first section of the upstream skill.
+  skillNote = ''
+    ## Environment (Nix)
+
+    `sculta` and `sculta-mcp` ${version} are on PATH (module `my.programs.sculta`). Bundled docs:
+    `${sculta}/lib/sculta/docs`. Ignore any
+    `npx`, `npm` or `curl` install steps in them; use the PATH binaries.
+
+    MCP is optional; the CLI is enough unless the user asks to add a project MCP server.
+    `.blend` export also needs `blender` on PATH.
+
+  '';
+
   # Upstream skill, with its unpinned `npx` route replaced by the Nix binaries.
   skill = pkgs.runCommand "sculta-skill" { } ''
     mkdir -p $out
     cp ${sculta}/lib/sculta/skills/sculta/SKILL.md $out/SKILL.md
     chmod u+w $out/SKILL.md
     substituteInPlace $out/SKILL.md \
+      --replace-fail '**MCP (preferred):**' '**MCP (optional):**' \
       --replace-fail ' or `npx -y -p sculta-3d sculta-mcp --root <project-dir>`' "" \
-      --replace-fail '## 1. Interface & On-Demand Reference' '## Environment (Nix)
-
-    `sculta` and `sculta-mcp` ${version} are on PATH (module `my.programs.sculta`). Do not use
-    `npx` or `npm install`. Bundled docs: `${sculta}/lib/sculta/docs`.
-
-    ## 1. Interface & On-Demand Reference'
+      --replace-fail '## 1. Interface & On-Demand Reference' \
+        ${lib.escapeShellArg "${skillNote}## 1. Interface & On-Demand Reference"}
   '';
+
 in
 {
   options.my.programs.sculta = {
