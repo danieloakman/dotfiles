@@ -1,0 +1,18 @@
+diff --git a/kitty/graphics.c b/kitty/graphics.c
+--- a/kitty/graphics.c
++++ b/kitty/graphics.c
+@@ -734,6 +734,14 @@ is_ok_to_read_image_fd(const char *path, int fd) {
+ static bool
+ load_image_data_from_file(
+     GraphicsManager *self, const GraphicsCommand *g, const unsigned char transmission_type, const char *fname, const size_t max_to_read, bool *was_opened) {
++    // Refuse file-based graphics transfers (t=f, t=t, t=s): they let any client
++    // that can write escape codes probe the local filesystem for existence and
++    // size. Compliant clients fall back to direct transmission (t=d).
++    if (is_file_transmission(transmission_type)) {
++        *was_opened = false;
++        FAIL_IMAGE_FILE("Refusing file-based graphics transmission: %s", fname);
++        return false;
++    }
+     const bool is_shm = transmission_type == 's';
+     int fd;
+     *was_opened = false;
