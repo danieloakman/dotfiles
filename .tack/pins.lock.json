@@ -41,9 +41,10 @@
     "type": "github",
     "owner": "danieloakman",
     "repo": "ags-desktop-shell",
-    "rev": "f99d9a6b86f1a01e314c5e95d32540f69d8ecc1e",
-    "narHash": "sha256-jYTDiMlWiS+JKZrJki/7qt9XValrCwPpL9sky0VRPHE=",
-    "lastModified": 1795629253
+    "rev": "2d1a2ea9137c98776a10fa009ee14f4b35bbd6ce",
+    "narHash": "sha256-UnplvMyjPXH9PvOK7i6sU41clBoOMaRa9cyHOqDl+4E=",
+    "lastModified": 1798581728,
+    "public": true
   },
   "android-nixpkgs": {
     "type": "github",
