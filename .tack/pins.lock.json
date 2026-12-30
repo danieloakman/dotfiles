@@ -16,7 +16,7 @@
     "llama-cpp": "github:nixos/nixpkgs/80d901ec0377e19ac3f7bb8c035201e2e098cc97",
     "nix-darwin": "github:nix-darwin/nix-darwin/master",
     "nix-index-database": "github:nix-community/nix-index-database",
-    "nixpkgs": "https://flakehub.com/f/DeterminateSystems/nixpkgs-weekly/0.1.tar.gz",
+    "nixpkgs": "github:NixOS/nixpkgs/nixos-unstable",
     "nixpkgs-unstable": "github:NixOS/nixpkgs/nixos-unstable",
     "noctalia": "github:noctalia-dev/noctalia",
     "noctalia-greeter": "github:noctalia-dev/noctalia-greeter",
@@ -164,10 +164,13 @@
     "lastModified": 1797756384
   },
   "nixpkgs": {
-    "type": "tarball",
-    "url": "https://api.flakehub.com/f/pinned/DeterminateSystems/nixpkgs-weekly/0.1.1139489+rev-a349d4b3ce421fa2a68b233bf13609665ebf0884/01a29c3d-cad1-7c41-99a9-b5800f7170fd/source.tar.gz?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884&revCount=1139489",
-    "narHash": "sha256-CiN1yJeCXmymj87irCF6TEvUCqZU7dRwN0C91bQ5t/Y=",
-    "lastModified": 1797917626
+    "type": "github",
+    "owner": "NixOS",
+    "repo": "nixpkgs",
+    "rev": "0a961f2ba865a8881a7689536f72d7a37a9b0c9b",
+    "narHash": "sha256-cFFBlN1oB3vUYCTO5xXnLITRXejvLt/Nu7qx63hJFRs=",
+    "lastModified": 1798585937,
+    "public": true
   },
   "nixpkgs-unstable": {
     "type": "github",

@@ -1,6 +1,18 @@
-{ env, lib, config, ... }:
+{ env, lib, config, pkgs, ... }:
 let
   cfg = config.my.programs.kitty;
+
+  # No kitty.conf option gates the graphics protocol file paths (t=f/t=t/t=s).
+  # Reject them in kitty so escape codes cannot probe local files; clients
+  # fall back to direct transmission (t=d).
+  kittyHardened = pkgs.kitty.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [
+      ./patches/kitty-disable-file-transmission.patch
+    ];
+    # Upstream tests assert the file-transfer behavior we removed.
+    doCheck = false;
+    doInstallCheck = false;
+  });
 in
 {
   options.my.programs.kitty.enable = lib.mkEnableOption "Enable the Kitty terminal emulator";
@@ -11,6 +23,7 @@ in
         programs = {
           kitty = {
             enable = true;
+            package = kittyHardened;
             keybindings = {
               "ctrl+c" = "copy_or_interrupt";
               "shift+alt+=" = "launch --location=vsplit";
