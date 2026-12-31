@@ -88,36 +88,50 @@ Run as one block. It deletes the old dumps first: a failed dump can leave the pr
 
 ```bash
 rm -f /tmp/ui.xml
-adb shell rm -f /sdcard/ui.xml &&
+if ! adb shell rm -f /sdcard/ui.xml; then
+  echo 'OLD DUMP NOT REMOVED: nothing dumped or pulled'
+else
 adb shell uiautomator dump /sdcard/ui.xml 2>&1 | grep 'dumped to' &&
 adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null &&
-python3 -I - /tmp/ui.xml <<'EOF' || echo 'DUMP FAILED: screenshot instead'
+size=$(adb shell wm size) &&
+python3 -I - /tmp/ui.xml "$size" <<'EOF' || echo 'DUMP FAILED: screenshot instead'
 import re, sys, xml.etree.ElementTree as ET
 
 def label(n):
     return n.get('text') or n.get('content-desc') or n.get('resource-id')
 
+root = ET.parse(sys.argv[1]).getroot()
+# last match: an "Override size" follows the physical one
+w, h = map(int, re.findall(r'(\d+)x(\d+)', sys.argv[2])[-1])
+if root.get('rotation') in ('1', '3'):  # wm size ignores rotation
+    w, h = h, w
+
 rows = []
-for n in ET.parse(sys.argv[1]).iter('node'):
+for n in root.iter('node'):
     tap = 'true' in (n.get('clickable'), n.get('long-clickable'))
     if not (tap or label(n)):
         continue
     box = [int(v) for v in re.findall(r'-?\d+', n.get('bounds'))]
+    x1, y1, x2, y2 = box
+    if x2 <= x1 or y2 <= y1 or not (0 <= (x1 + x2) // 2 < w and 0 <= (y1 + y2) // 2 < h):
+        continue
     name = label(n) or next(filter(None, map(label, n.iter('node'))), None)
     rows.append((n, box, name, tap))
 
 for i, (n, (x1, y1, x2, y2), name, tap) in enumerate(rows):
-    over = [j for j, (m, (a, b, c, d), _, t) in enumerate(rows)
-            if tap and t and i != j and x1 < c and a < x2 and y1 < d and b < y2
+    over = [j for j, (m, (a, b, c, d), _, _) in enumerate(rows)
+            if i != j and x1 < c and a < x2 and y1 < d and b < y2
             and m not in n.iter() and n not in m.iter()]
     print(i, repr(name) if name else 'NO-LABEL', (x1 + x2) // 2, (y1 + y2) // 2,
           'tap' if tap else '-', f'OVERLAPS {over}' if over else '')
 EOF
+fi
 ```
 
 Rows are `index label x y tap|- [OVERLAPS]`; tap with `adb shell input tap x y`.
 
 Screenshot (`adb exec-out screencap -p > /tmp/shot.png`) and read it when:
+- The old dump cannot be removed (check the device connection).
 - The dump fails, e.g. `could not get idle state` while spinners move. Never reuse an older xml.
 - A control is `NO-LABEL` (icon-only retry or selection-bar buttons have no text, content-desc or resource-id).
 - Controls overlap: the centre of one can hit the other (a floating dev-tools button over "Add media" opens the dev menu). Tap a visibly uncovered point.
