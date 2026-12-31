@@ -7,6 +7,10 @@
 - Python only when a Python-ecosystem package forces it (build helpers like `set-skill-frontmatter.py` are the exception, not a pattern). Do not add new Python CLIs.
 - `agent-skills` (skill store installer) is a bun-scripts CLI: `modules/programs/bun-scripts.linux/src/agent-skills.ts`, wrapped with the manifest in `modules/programs/agents/skill-store.nix`. Only that wrapper is on PATH (the raw bin is in bun-scripts `libexec`). bun-scripts is linux-only, so Darwin hosts have no `agent-skills` CLI.
 
+## Shared job slots
+
+NixOS hosts have `chrome-slot <cmd>` (browser runs) and `heavy-slot <cmd>` (builds, tests, evals) on PATH: 2 slots each, waits for a free one. Wrap such commands in them. When a command needs both, put `heavy-slot` outermost (avoids deadlock). Source: `modules/programs/job-slots/`; test: `just test-job-slots`.
+
 ## Layout pointers
 
 - Read README "Development or making changes" and "Notes" before editing. Style rules: `CODING_STANDARDS.md`.
