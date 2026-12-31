@@ -227,7 +227,7 @@ browser-login:
 
 # What CI runs locally for this platform. ci.yml calls these same recipes.
 [linux]
-ci: fmt-check lint test-git-hooks check-skills check-scripts check-ts check-flake-checks check-hosts check-vuln-monitor check-grok test-telegram-bots
+ci: fmt-check lint test-git-hooks test-job-slots check-skills check-scripts check-ts check-flake-checks check-hosts check-vuln-monitor check-grok test-telegram-bots
 
 [macos]
 ci: fmt-check lint test-git-hooks check-skills check-scripts check-hosts
@@ -397,6 +397,11 @@ gen-rm *gens:
 [linux, positional-arguments]
 unused-bins *args:
     @{{ repo }}/scripts/unused-bins.sh "$@"
+
+# chrome-slot / heavy-slot behaviour (needs flock).
+[linux]
+test-job-slots:
+    bash modules/programs/job-slots/test_slot.sh
 
 # Shell tests for telegram-bots brown-fam helpers.
 test-telegram-bots:
