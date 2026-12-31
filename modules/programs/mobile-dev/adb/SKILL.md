@@ -82,6 +82,48 @@ Notes:
 
 After UI steps, screenshot and read the image before guessing. On crashes use `adb-log` with bounded `--lines`.
 
+### UI dump (controls and tap points)
+
+Run as one block. It deletes the old dumps first: a failed dump can leave the previous `/sdcard/ui.xml`, so a pull returns stale UI.
+
+```bash
+rm -f /tmp/ui.xml
+adb shell rm -f /sdcard/ui.xml &&
+adb shell uiautomator dump /sdcard/ui.xml 2>&1 | grep 'dumped to' &&
+adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null &&
+python3 -I - /tmp/ui.xml <<'EOF' || echo 'DUMP FAILED: screenshot instead'
+import re, sys, xml.etree.ElementTree as ET
+
+def label(n):
+    return n.get('text') or n.get('content-desc') or n.get('resource-id')
+
+rows = []
+for n in ET.parse(sys.argv[1]).iter('node'):
+    tap = 'true' in (n.get('clickable'), n.get('long-clickable'))
+    if not (tap or label(n)):
+        continue
+    box = [int(v) for v in re.findall(r'-?\d+', n.get('bounds'))]
+    name = label(n) or next(filter(None, map(label, n.iter('node'))), None)
+    rows.append((n, box, name, tap))
+
+for i, (n, (x1, y1, x2, y2), name, tap) in enumerate(rows):
+    over = [j for j, (m, (a, b, c, d), _, t) in enumerate(rows)
+            if tap and t and i != j and x1 < c and a < x2 and y1 < d and b < y2
+            and m not in n.iter() and n not in m.iter()]
+    print(i, repr(name) if name else 'NO-LABEL', (x1 + x2) // 2, (y1 + y2) // 2,
+          'tap' if tap else '-', f'OVERLAPS {over}' if over else '')
+EOF
+```
+
+Rows are `index label x y tap|- [OVERLAPS]`; tap with `adb shell input tap x y`.
+
+Screenshot (`adb exec-out screencap -p > /tmp/shot.png`) and read it when:
+- The dump fails, e.g. `could not get idle state` while spinners move. Never reuse an older xml.
+- A control is `NO-LABEL` (icon-only retry or selection-bar buttons have no text, content-desc or resource-id).
+- Controls overlap: the centre of one can hit the other (a floating dev-tools button over "Add media" opens the dev menu). Tap a visibly uncovered point.
+
+The dump can also omit visible content (e.g. a "Refreshing" banner). Tell repeated ids (`feed-item`) apart by position. A `-` row may still be tappable (some tiles are not flagged clickable).
+
 ## Maestro
 
 Flow files and runs are documented in each repo; this skill only gets the device ready.
