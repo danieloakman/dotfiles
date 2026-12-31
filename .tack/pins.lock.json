@@ -25,7 +25,7 @@
     "sops-nix": "github:Mic92/sops-nix",
     "stylix": "github:danth/stylix",
     "systems": "github:nix-systems/default/future-26.11",
-    "telegram-bots": "github:danieloakman/telegram-bots?rev=139a067ebb5e6e73c2449cbb2a18f83f9e42796f",
+    "telegram-bots": "github:danieloakman/telegram-bots?rev=00037a18d4d3bb3d96d69c91e7ffaa782d627fba",
     "wrapper-modules": "github:BirdeeHub/nix-wrapper-modules"
   },
   "agent-sandbox": {
@@ -240,9 +240,10 @@
     "type": "github",
     "owner": "danieloakman",
     "repo": "telegram-bots",
-    "rev": "139a067ebb5e6e73c2449cbb2a18f83f9e42796f",
-    "narHash": "sha256-TZESa5SgfYW1qaCY1ydpyQ6CLBLxKi3ZCFHPsJME5oI=",
-    "lastModified": 1796420613
+    "rev": "00037a18d4d3bb3d96d69c91e7ffaa782d627fba",
+    "narHash": "sha256-6XVFPgQctBIazRjc8sLbw3Ah8dGcmxfGSNovtxdSG6I=",
+    "lastModified": 1798686388,
+    "public": true
   },
   "wrapper-modules": {
     "type": "github",
