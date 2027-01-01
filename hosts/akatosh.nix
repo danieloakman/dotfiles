@@ -115,6 +115,11 @@ in
   systemd.tmpfiles.rules = [ "d /models 0755 root root -" ];
 
   boot = {
+    # Reboot 10s after a panic, and treat an oops as a panic, instead of hanging until a manual reset.
+    kernel.sysctl = {
+      "kernel.panic" = 10;
+      "kernel.panic_on_oops" = 1;
+    };
     initrd = {
       availableKernelModules = [ "xhci_pci" "ahci" "nvme" "usb_storage" "usbhid" "sd_mod" ];
       kernelModules = [ "nvidia" ];
