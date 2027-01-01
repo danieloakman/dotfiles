@@ -130,6 +130,11 @@ in
       - Comment only when the code is not already self-explanatory (non-obvious why/intent, not what the next line does).
     '';
 
+    my.programs.agents.rules.host = lib.mkIf (env.platform == "linux") ''
+      ## Host
+      - NixOS host. For a missing CLI tool, run `nix shell nixpkgs#<pkg>`. Do not use sudo.
+    '';
+
     assertions = lib.concatLists (
       lib.mapAttrsToList
         (name: server: [
