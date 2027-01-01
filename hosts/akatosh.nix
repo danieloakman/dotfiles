@@ -157,6 +157,8 @@ in
 
   swapDevices = [ ];
 
+  zramSwap.enable = true;
+
   networking.useDHCP = lib.mkDefault true;
 
   nixpkgs.config.nvidia.acceptLicense = true;
