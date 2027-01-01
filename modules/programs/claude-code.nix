@@ -81,6 +81,9 @@ in
     (env.selectPlatform {
       linux = {
         environment.etc."claude-code/managed-settings.json".source = managedSettingsFile;
+        # Bash tool shell. Docs: CLAUDE_CODE_SHELL takes a bash/zsh path.
+        # Login shell stays $SHELL (zsh on these hosts).
+        my.programs.claude-code.managed-settings.env.CLAUDE_CODE_SHELL = "/run/current-system/sw/bin/bash";
       };
       # Claude on macOS ignores /etc/claude-code; only this path counts as managed settings.
       darwin = {

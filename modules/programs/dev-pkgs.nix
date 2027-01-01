@@ -218,6 +218,17 @@ in
 
           port-ls # List processes listening on a port, with full executable + args
 
+          # Agent CLI tools:
+          ffmpeg
+          sqlite
+          imagemagick
+          file
+          lsof
+          poppler-utils
+          xvfb-run
+          tmux
+          tree
+
           # Editors that can be ssh'd into and used:
           vscode
         ];
