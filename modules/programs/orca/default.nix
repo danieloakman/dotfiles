@@ -187,6 +187,7 @@ in
         (plain Node/orcad — no Electron). Pair clients afterward with
         `orca-serve pair --address <pairing-address>` or
         `orca-serve pair --mobile --address <pairing-address>`.
+        With `serve.server-mode.enable`, pair with `orca pair` instead.
         Requires `my.programs.orca.enable`. Linux only.
       '';
 
@@ -397,7 +398,7 @@ in
             };
             systemd.user.services.orca-serve = {
               Unit = {
-                Description = "Orca headless runtime";
+                Description = "Orca headless runtime (orca-server / orcad)";
                 Documentation = [
                   "https://orca.dev/docs/remote-servers"
                 ];
@@ -410,7 +411,8 @@ in
               Service = {
                 Type = "simple";
                 # Match upstream `orca serve service install`: supervise + no pairing
-                # in the unit log. Pair with `orca-serve pair` while this is running.
+                # in the unit log. Pair with `orca-serve pair` (server mode: `orca pair`)
+                # while this is running.
                 # orca-server tarball (plain Node; desktop Electron is separate).
                 Environment = [
                   "ORCA_USER_DATA_PATH=${orcaUserData}"
