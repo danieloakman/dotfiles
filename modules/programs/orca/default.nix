@@ -123,6 +123,27 @@ let
     ]
     ++ lib.optional serve.refuse-public "--refuse-public"
     ++ lib.optional serve.allow-public "--allow-public";
+
+  takeover = "${pkgs.runtimeShell} ${./takeover.sh}";
+
+  # Server mode: `orca-ide` (also the .desktop Exec) stops the server first.
+  takeoverPackage = pkgs.symlinkJoin {
+    name = "orca-ide-takeover";
+    paths = [ cfg.package ];
+    postBuild = ''
+      rm $out/bin/orca-ide
+      ln -s ${pkgs.writeShellScript "orca-ide" ''
+        exec ${takeover} launch ${lib.getExe cfg.package} "$@"
+      ''} $out/bin/orca-ide
+    '';
+  };
+
+  # Login + interactive zsh so agents get GH_TOKEN and the profile env.
+  desktopServe = pkgs.writeShellScript "orca-desktop-serve" ''
+    exec ${lib.getExe pkgs.zsh} -lic ${lib.escapeShellArg "exec ${lib.escapeShellArgs (
+      [ (lib.getExe pkgs.xvfb-run) "-a" orcaCli ] ++ serveArgs
+    )}"}
+  '';
 in
 {
   options.my.programs.orca = {
@@ -180,6 +201,7 @@ in
         (plain Node/orcad — no Electron). Pair clients afterward with
         `orca-serve pair --address <pairing-address>` or
         `orca-serve pair --mobile --address <pairing-address>`.
+        With `serve.server-mode.enable`, pair with `orca pair` instead.
         Requires `my.programs.orca.enable`. Linux only.
       '';
 
@@ -232,6 +254,14 @@ in
         description = "Pass `--allow-public`. Mutually exclusive with `refuse-public`.";
       };
 
+      server-mode.enable = lib.mkEnableOption ''
+        server mode at boot: `orca-serve.service` runs the desktop package's
+        `orca serve` under xvfb-run (not orca-server; pair with `orca pair`),
+        and `server-mode on` runs once at boot to block sleep. Launching
+        desktop Orca stops the server until the app quits. Requires
+        `serve.enable` and Hyprland
+      '';
+
       open-firewall = lib.mkOption {
         type = lib.types.bool;
         default = true;
@@ -259,12 +289,19 @@ in
             assertion = !(serve.refuse-public && serve.allow-public);
             message = "my.programs.orca.serve: refuse-public and allow-public are mutually exclusive.";
           }
+          {
+            assertion = !serve.server-mode.enable
+              || (serve.enable && env.platform == "linux" && config.my.desktop.hyprland.enable);
+            message = "my.programs.orca.serve.server-mode.enable requires serve.enable and Hyprland.";
+          }
         ];
       }
 
       (env.selectPlatform {
         linux = {
-          home-manager.users.${env.user}.home.packages = [ cfg.package ];
+          home-manager.users.${env.user}.home.packages = [
+            (if serve.server-mode.enable then takeoverPackage else cfg.package)
+          ];
 
           # Expose gi+Atspi on /run/current-system/sw/bin/python3 (what Orca
           # resolves). Also enable the a11y bus — when disabled, NixOS sets
@@ -362,7 +399,32 @@ in
           ];
 
           home-manager.users.${env.user} = {
-            home.packages = [ serve.package ];
+            home.packages = lib.optional (!serve.server-mode.enable) serve.package;
+            systemd.user.services.server-mode-boot = lib.mkIf serve.server-mode.enable {
+              Unit = {
+                Description = "Turn server mode on at boot";
+                # Only headless: a switch from a desktop session must not blank the displays.
+                ConditionPathExists = "!%t/hypr";
+              };
+              Service = {
+                Type = "oneshot";
+                RemainAfterExit = true;
+                ExecStart = "/run/current-system/sw/bin/server-mode on";
+              };
+              Install.WantedBy = [ "default.target" ];
+            };
+            # Holds orca-serve down while the desktop app runs, then restarts it.
+            systemd.user.services.orca-desktop-takeover = lib.mkIf serve.server-mode.enable {
+              Unit = {
+                Description = "Desktop Orca has taken over from orca-serve";
+                Conflicts = [ "orca-serve.service" ];
+                After = [ "orca-serve.service" ];
+              };
+              Service = {
+                ExecStart = "${takeover} watch";
+                ExecStopPost = "${pkgs.systemd}/bin/systemctl --user start --no-block orca-serve.service";
+              };
+            };
             systemd.user.services.orca-serve = {
               Unit = {
                 Description = "Orca headless runtime (orca-server / orcad)";
@@ -378,14 +440,17 @@ in
               Service = {
                 Type = "simple";
                 # Match upstream `orca serve service install`: supervise + no pairing
-                # in the unit log. Pair with `orca-serve pair` while this is running.
+                # in the unit log. Pair with `orca-serve pair` (server mode: `orca pair`)
+                # while this is running.
                 # orca-server tarball (plain Node; desktop Electron is separate).
                 Environment = [
                   "ORCA_USER_DATA_PATH=${orcaUserData}"
                 ];
-                ExecStart = lib.escapeShellArgs (
-                  [ (lib.getExe serve.package) ] ++ serveArgs
-                );
+                ExecStart =
+                  if serve.server-mode.enable then
+                    "${desktopServe}"
+                  else
+                    lib.escapeShellArgs ([ (lib.getExe serve.package) ] ++ serveArgs);
                 # on-failure ignores exit 0. The in-process supervisor does that
                 # when it gives up (ENOSPC on mkdtemp), so the unit stayed dead.
                 # always brings it back. systemctl stop / appctl off still stick:

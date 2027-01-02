@@ -227,7 +227,7 @@ browser-login:
 
 # What CI runs locally for this platform. ci.yml calls these same recipes.
 [linux]
-ci: fmt-check lint test-git-hooks test-job-slots check-skills check-scripts check-ts check-flake-checks check-hosts check-vuln-monitor check-grok test-telegram-bots
+ci: fmt-check lint test-git-hooks test-job-slots test-orca-takeover check-skills check-scripts check-ts check-flake-checks check-hosts check-vuln-monitor check-grok test-telegram-bots
 
 [macos]
 ci: fmt-check lint test-git-hooks check-skills check-scripts check-hosts
@@ -402,6 +402,11 @@ unused-bins *args:
 [linux]
 test-job-slots:
     bash modules/programs/job-slots/test_slot.sh
+
+# Desktop Orca takeover of the server-mode runtime.
+[linux]
+test-orca-takeover:
+    bash modules/programs/orca/test_takeover.sh
 
 # Shell tests for telegram-bots brown-fam helpers.
 test-telegram-bots:

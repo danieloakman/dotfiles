@@ -25,6 +25,8 @@ jobs:
         run: nix shell nixpkgs#just -c just test-git-hooks
       - name: Job slot tests
         run: nix shell nixpkgs#just -c just test-job-slots
+      - name: Orca takeover test
+        run: nix shell nixpkgs#just -c just test-orca-takeover
 
   bun-scripts:
     runs-on: ubuntu-latest

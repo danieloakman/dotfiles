@@ -65,6 +65,12 @@ in
     };
     programs = {
       mobile-dev.enable = true;
+      # Usable after an unattended reboot.
+      orca.serve = {
+        enable = true;
+        pairing-address = "100.67.189.19"; # Tailscale IPv4
+        server-mode.enable = true;
+      };
       opencode = {
         enable = true;
         providers = {
