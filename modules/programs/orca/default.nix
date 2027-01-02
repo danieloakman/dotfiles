@@ -124,6 +124,20 @@ let
     ++ lib.optional serve.refuse-public "--refuse-public"
     ++ lib.optional serve.allow-public "--allow-public";
 
+  takeover = "${pkgs.runtimeShell} ${./takeover.sh}";
+
+  # Server mode: `orca-ide` (also the .desktop Exec) stops the server first.
+  takeoverPackage = pkgs.symlinkJoin {
+    name = "orca-ide-takeover";
+    paths = [ cfg.package ];
+    postBuild = ''
+      rm $out/bin/orca-ide
+      ln -s ${pkgs.writeShellScript "orca-ide" ''
+        exec ${takeover} launch ${lib.getExe cfg.package} "$@"
+      ''} $out/bin/orca-ide
+    '';
+  };
+
   # Login + interactive zsh so agents get GH_TOKEN and the profile env.
   desktopServe = pkgs.writeShellScript "orca-desktop-serve" ''
     exec ${lib.getExe pkgs.zsh} -lic ${lib.escapeShellArg "exec ${lib.escapeShellArgs (
@@ -243,7 +257,8 @@ in
       server-mode.enable = lib.mkEnableOption ''
         server mode at boot: `orca-serve.service` runs the desktop package's
         `orca serve` under xvfb-run (not orca-server; pair with `orca pair`),
-        and `server-mode on` runs once at boot to block sleep. Requires
+        and `server-mode on` runs once at boot to block sleep. Launching
+        desktop Orca stops the server until the app quits. Requires
         `serve.enable` and Hyprland
       '';
 
@@ -284,7 +299,9 @@ in
 
       (env.selectPlatform {
         linux = {
-          home-manager.users.${env.user}.home.packages = [ cfg.package ];
+          home-manager.users.${env.user}.home.packages = [
+            (if serve.server-mode.enable then takeoverPackage else cfg.package)
+          ];
 
           # Expose gi+Atspi on /run/current-system/sw/bin/python3 (what Orca
           # resolves). Also enable the a11y bus — when disabled, NixOS sets
@@ -395,6 +412,18 @@ in
                 ExecStart = "/run/current-system/sw/bin/server-mode on";
               };
               Install.WantedBy = [ "default.target" ];
+            };
+            # Holds orca-serve down while the desktop app runs, then restarts it.
+            systemd.user.services.orca-desktop-takeover = lib.mkIf serve.server-mode.enable {
+              Unit = {
+                Description = "Desktop Orca has taken over from orca-serve";
+                Conflicts = [ "orca-serve.service" ];
+                After = [ "orca-serve.service" ];
+              };
+              Service = {
+                ExecStart = "${takeover} watch";
+                ExecStopPost = "${pkgs.systemd}/bin/systemctl --user start --no-block orca-serve.service";
+              };
             };
             systemd.user.services.orca-serve = {
               Unit = {
