@@ -49,7 +49,8 @@ let
           systemd-inhibit --what=sleep:idle:handle-lid-switch --who=server-mode --why="server mode" sleep infinity
         sleep 0.5
         systemctl --user is-active --quiet $unit.service || echo "warning: sleep inhibitor failed (polkit?)" >&2
-        mouse=$(hyprctl getoption misc:mouse_move_enables_dpms 2>/dev/null | awk 'NR==1{print $2}')
+        # Without Hyprland, hyprctl prints its error on stdout.
+        [ -n "$sig" ] && mouse=$(hyprctl getoption misc:mouse_move_enables_dpms 2>/dev/null | awk 'NR==1{print $2}')
         echo "mouse ''${mouse:-true}" >> "$state"
         for s in $services; do
           if systemctl --user is-active --quiet "$s.service"; then

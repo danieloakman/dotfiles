@@ -123,6 +123,13 @@ let
     ]
     ++ lib.optional serve.refuse-public "--refuse-public"
     ++ lib.optional serve.allow-public "--allow-public";
+
+  # Login + interactive zsh so agents get GH_TOKEN and the profile env.
+  desktopServe = pkgs.writeShellScript "orca-desktop-serve" ''
+    exec ${lib.getExe pkgs.zsh} -lic ${lib.escapeShellArg "exec ${lib.escapeShellArgs (
+      [ (lib.getExe pkgs.xvfb-run) "-a" orcaCli ] ++ serveArgs
+    )}"}
+  '';
 in
 {
   options.my.programs.orca = {
@@ -232,6 +239,13 @@ in
         description = "Pass `--allow-public`. Mutually exclusive with `refuse-public`.";
       };
 
+      server-mode.enable = lib.mkEnableOption ''
+        server mode at boot: `orca-serve.service` runs the desktop package's
+        `orca serve` under xvfb-run (not orca-server; pair with `orca pair`),
+        and `server-mode on` runs once at boot to block sleep. Requires
+        `serve.enable` and Hyprland
+      '';
+
       open-firewall = lib.mkOption {
         type = lib.types.bool;
         default = true;
@@ -258,6 +272,11 @@ in
           {
             assertion = !(serve.refuse-public && serve.allow-public);
             message = "my.programs.orca.serve: refuse-public and allow-public are mutually exclusive.";
+          }
+          {
+            assertion = !serve.server-mode.enable
+              || (serve.enable && env.platform == "linux" && config.my.desktop.hyprland.enable);
+            message = "my.programs.orca.serve.server-mode.enable requires serve.enable and Hyprland.";
           }
         ];
       }
@@ -362,10 +381,23 @@ in
           ];
 
           home-manager.users.${env.user} = {
-            home.packages = [ serve.package ];
+            home.packages = lib.optional (!serve.server-mode.enable) serve.package;
+            systemd.user.services.server-mode-boot = lib.mkIf serve.server-mode.enable {
+              Unit = {
+                Description = "Turn server mode on at boot";
+                # Only headless: a switch from a desktop session must not blank the displays.
+                ConditionPathExists = "!%t/hypr";
+              };
+              Service = {
+                Type = "oneshot";
+                RemainAfterExit = true;
+                ExecStart = "/run/current-system/sw/bin/server-mode on";
+              };
+              Install.WantedBy = [ "default.target" ];
+            };
             systemd.user.services.orca-serve = {
               Unit = {
-                Description = "Orca headless runtime (orca-server / orcad)";
+                Description = "Orca headless runtime";
                 Documentation = [
                   "https://orca.dev/docs/remote-servers"
                 ];
@@ -383,9 +415,11 @@ in
                 Environment = [
                   "ORCA_USER_DATA_PATH=${orcaUserData}"
                 ];
-                ExecStart = lib.escapeShellArgs (
-                  [ (lib.getExe serve.package) ] ++ serveArgs
-                );
+                ExecStart =
+                  if serve.server-mode.enable then
+                    "${desktopServe}"
+                  else
+                    lib.escapeShellArgs ([ (lib.getExe serve.package) ] ++ serveArgs);
                 # on-failure ignores exit 0. The in-process supervisor does that
                 # when it gives up (ENOSPC on mkdtemp), so the unit stayed dead.
                 # always brings it back. systemctl stop / appctl off still stick:
